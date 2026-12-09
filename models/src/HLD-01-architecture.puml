@@ -1,0 +1,114 @@
+@startuml
+title HLD-01 系统四层架构图（小组 25 课程智能问答与知识检索系统）\n（P0/P1 一期；P2 仅字段/扩展说明）
+
+top to bottom direction
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontColor #10305E
+skinparam defaultFontName "Microsoft YaHei"
+skinparam packageStyle rectangle
+skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor #F7FAFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+  FontSize 12
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+  FontSize 14
+}
+skinparam database {
+  BackgroundColor #EEF6FF
+  BorderColor #2F5DA8
+  FontColor #10305E
+}
+skinparam note {
+  BackgroundColor #FFF6E5
+  BorderColor #C98A00
+  FontColor #5B3A00
+}
+skinparam ArrowColor #2F5DA8
+skinparam ArrowFontColor #10305E
+
+package "表现层（Browser）" as L1 {
+  component "学生 / 教师 / 管理员\n浏览器" as BROWSER
+  component "Web 前端\n原生 ES Modules\n（由 prototype/ 迁移重构）" as WEB
+  component "SSE 客户端\nfetch + ReadableStream\n打字机 / 参考来源卡片" as SSEC
+  BROWSER --> WEB
+  WEB --> SSEC
+}
+
+package "应用接口层（FastAPI）" as L2 {
+  component "RESTful Routers\n/api/v1" as API
+  component "JWT 鉴权 + RBAC\n单 JWT 24h" as AUTH
+  component "SSE Endpoint\nreferences / delta / done / error" as SSEAPI
+  component "统一错误信封\ncode / message / rule" as ERR
+  API --> AUTH
+  SSEAPI --> AUTH
+  API --> ERR
+  SSEAPI --> ERR
+}
+
+L1 --> L2 : REST/JSON + SSE
+
+package "领域服务层" as L3 {
+  component "AuthService\nCourseService" as SVC_AUTH
+  component "DocumentService\n上传/解析/分块/审核/下架\nDT-04 事务锁" as SVC_DOC
+  component "RetrievalService\n向量 + BM25 融合\n阈值判定" as SVC_RET
+  component "QaService\nFAQ 优先 / 2 轮改写\nSSE 编排 / 拒答 / 降级" as SVC_QA
+  component "CorrectionService\n纠错采纳/驳回\n下架保护" as SVC_COR
+  component "FaqService\nDashboardService\nParamService\nAuditService" as SVC_SUP
+  SVC_QA --> SVC_RET
+  SVC_COR --> SVC_DOC
+  SVC_QA --> SVC_SUP
+}
+
+package "数据与外部适配层" as L4 {
+  database "SQLite / MySQL\n11 张核心表" as DB
+  component "Chroma\n本地持久化向量库" as CHROMA
+  component "BM25 + jieba\n内存关键词索引" as BM25
+  component "本地文件存储\nstorage/documents/" as FS
+  component "LLM / Embedding API\n服务端托管 Key" as LLM
+  component "PyMuPDF / python-docx\nPDF / DOCX 解析" as PARSER
+  SVC_AUTH --> DB
+  SVC_DOC --> DB
+  SVC_DOC --> FS
+  SVC_DOC --> PARSER
+  SVC_DOC --> CHROMA
+  SVC_DOC --> BM25
+  SVC_RET --> CHROMA
+  SVC_RET --> BM25
+  SVC_QA --> LLM
+  SVC_SUP --> DB
+}
+
+L2 --> L3 : 调用 Service
+L3 --> L4 : Repository / Adapter
+
+L1 -[hidden]down-> L2
+L2 -[hidden]down-> L3
+L3 -[hidden]down-> L4
+
+note bottom of L2
+  **一期范围（P0/P1 核心）**
+  - 登录/课程权限/资料入库与审核下架
+  - 混合检索 + 阈值拒答 + SSE 问答
+  - 纠错闭环 + FAQ + 未命中 + 5 项看板
+  - 审计/参数
+  **P1 可选后置**：站内通知、语料反馈、资料使用统计
+  **P2 不开发**：信用分/申诉/封禁/评价低分关注/多版本精确下架
+end note
+
+note bottom of L4
+  **关键约束**
+  - 审核/驳回/下架粒度 = 整份 Document；Chunk 只读
+  - DT-04：下架同事务关闭纠错单，禁止版本 +1
+  - Chroma / BM25 仅检索已发布 Chunk
+  - LLM 失败降级为 topK 原文片段（ST-17）
+end note
+
+@enduml

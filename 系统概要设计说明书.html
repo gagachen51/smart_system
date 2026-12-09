@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系统概要设计说明书</title>
+<style>
+@page { size: A4; margin: 16mm 14mm; }
+* { box-sizing: border-box; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  font-size: 10.5pt; line-height: 1.72; color: #16233a; margin: 0 auto; max-width: 900px; padding: 8px 6px 40px;
+}
+h1 { font-size: 19pt; border-bottom: 2px solid #2f5da8; padding-bottom: 6px; margin: 18px 0 12px; }
+h2 { font-size: 15pt; border-left: 5px solid #2f5da8; padding-left: 8px; margin: 20px 0 10px; }
+h3 { font-size: 12.5pt; color: #2f5da8; margin: 16px 0 8px; }
+h4, h5, h6 { font-size: 11.5pt; margin: 14px 0 6px; }
+p { margin: 7px 0; }
+ul, ol { margin: 7px 0 7px 22px; padding: 0; }
+li { margin: 3px 0; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 9.5pt; page-break-inside: auto; }
+th, td { border: 1px solid #c8d4e8; padding: 5px 7px; text-align: left; vertical-align: top; word-break: break-word; }
+th { background: #eef3fb; font-weight: 600; }
+tr { page-break-inside: avoid; }
+code { background: #f1f5fb; border-radius: 4px; padding: 1px 4px; font-family: Consolas, "Courier New", monospace; font-size: 9.5pt; }
+pre { background: #f6f8fc; border: 1px solid #d8e2f2; border-radius: 6px; padding: 10px; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 10px 0; padding: 8px 12px; background: #fff8e8; border-left: 4px solid #c9820a; }
+hr { border: none; border-top: 1px solid #d8e2f2; margin: 18px 0; }
+a { color: #2f5da8; }
+h1, h2, h3 { page-break-after: avoid; }
+</style>
+</head>
+<body>
+<h1>面向课程学习的智能问答与知识检索系统 系统概要设计说明书</h1>
+<table><thead><tr><th>项目</th><th>内容</th></tr></thead><tbody>
+<tr><td>项目名称</td><td>面向课程学习的智能问答与知识检索系统</td></tr>
+<tr><td>小组编号</td><td><code>25</code></td></tr>
+<tr><td>成员名单</td><td><code>陈景标</code>、<code>沈家炜</code>、<code>陈高阳</code>、<code>刘建修</code></td></tr>
+<tr><td>文档版本</td><td>v1.0（系统概要设计，与 SRS v1.0 / V-13 对齐）</td></tr>
+<tr><td>编制日期</td><td><code>2026-12-08</code></td></tr>
+<tr><td>设计输入</td><td>《需求规格说明书》v1.0（含 V-13 修订）、<code>prototype/domain.js</code> 领域逻辑、A/B 报告与附件</td></tr>
+<tr><td>设计输出</td><td>本说明书；<code>models/src/HLD-01-architecture.puml</code>；<code>models/src/HLD-02-er-diagram.puml</code>；<code>models/export/HLD-01-architecture.svg/png</code>；<code>models/export/HLD-02-er-diagram.svg/png</code></td></tr>
+<tr><td>一期范围</td><td>SRS 中 <strong>P0 + P1 核心项</strong>；P2 仅做字段/扩展说明，不开发</td></tr>
+<tr><td>技术基线</td><td>Python + FastAPI + SQLAlchemy/Alembic + SQLite/MySQL + Chroma + BM25 + 原生 ES Modules Web 前端</td></tr>
+</tbody></table>
+<blockquote><strong>文档边界</strong>：本设计不修改已定稿的 <code>需求规格说明书.md</code>、<code>A-需求分析质量验证报告.md</code>、<code>B-AI智能体使用验证报告.md</code> 与 <code>attachments/</code>。需求冲突以 SRS 为准；本文只在架构层将 SRS 规则落地为模块、表、接口与事务。</blockquote>
+<hr>
+<h2>第 1 章 引言与设计基线</h2>
+<h3>1.1 编写目的与读者</h3>
+<p>本文用于指导小组 25 的一期开发：把 SRS 中的业务规则、状态机、质量要求与验收标准，转化为可并行的模块边界、数据库结构、API 契约与排期。读者包括：</p>
+<ul>
+<li>4 名开发成员：按第 6 章分工并行开发；</li>
+<li>课程评阅教师：核对概要设计是否覆盖 SRS 的 P0/P1 需求；</li>
+<li>后续维护者：通过第 3~5 章理解 RAG 链路、事务边界与接口契约。</li>
+</ul>
+<h3>1.2 设计目标与质量属性</h3>
+<table><thead><tr><th>目标</th><th>设计落点</th><th>对应 SRS</th></tr></thead><tbody>
+<tr><td>控幻觉、可溯源</td><td>混合检索 + 阈值拒答 + 参考来源卡片 + 引用快照</td><td>BR-02、BR-05、FR-32/33、NFR-09</td></tr>
+<tr><td>课程范围隔离</td><td>JWT + 课程成员关系逐请求校验</td><td>BR-11、PR-01/03/11</td></tr>
+<tr><td>资料状态可控</td><td>整份 Document 状态机 + 处理中/处理失败 + 审核/下架</td><td>SM-01、ST-01~ST-10、BR-09</td></tr>
+<tr><td>下架与纠错不并发冲突</td><td>DT-04 同事务锁 + 下架优先 + 禁止版本 +1</td><td>BR-09/BR-12、ST-10/ST-19</td></tr>
+<tr><td>学生体验</td><td>SSE 流式输出、参考来源卡片、2 轮 Query 改写</td><td>NFR-11、M-10、FR-33</td></tr>
+<tr><td>可运维、可验证</td><td>pytest、审计日志、参数配置、种子数据、Docker</td><td>NFR-08/09、FR-71/72</td></tr>
+</tbody></table>
+<h3>1.3 与 SRS v1.0 / V-13 的追踪关系</h3>
+<table><thead><tr><th>SRS 设计输入</th><th>本文落点</th></tr></thead><tbody>
+<tr><td>SRS 1.4 范围与非目标</td><td>1.4 一期/二期边界；2.3 技术选型；第 3 章模块边界</td></tr>
+<tr><td>SRS 2.2 FR 优先级</td><td>1.4 范围表；第 5 章 API 期次列；附录 A 追踪矩阵</td></tr>
+<tr><td>SRS 3.1 术语 / 3.3 数据字典</td><td>第 4 章表结构；第 5 章 DTO</td></tr>
+<tr><td>SRS 4.1 BR-01~BR-21</td><td>3.2~3.7 规则落点；5.5 错误码映射</td></tr>
+<tr><td>SRS 4.3 DT-01~DT-04</td><td>3.4 拒答、3.7 下架事务、5.2 问答接口</td></tr>
+<tr><td>SRS 5.2/5.3 SM-01/SM-02、ST-01~ST-22</td><td>3.2 入库流水线、3.7 纠错/下架、4.4 事务</td></tr>
+<tr><td>SRS 6.1 NFR-01~NFR-11</td><td>2.6 非功能设计、3.6 SSE、6.5 验收</td></tr>
+<tr><td>SRS 7.1 AC-01~AC-16</td><td>6.5 验收清单；附录 A 追踪矩阵</td></tr>
+</tbody></table>
+<h3>1.4 一期（P0/P1）与二期（P2）范围边界</h3>
+<h4>1.4.1 一期 P0（必须完成）</h4>
+<table><thead><tr><th>需求</th><th>内容</th><th>设计落点</th></tr></thead><tbody>
+<tr><td>FR-01/02/03</td><td>本地账号登录、角色分配、个人中心</td><td>AuthService、UserService；<code>users</code>、<code>course_members</code></td></tr>
+<tr><td>FR-21/22/23/24</td><td>资料上传、处理中/处理失败、审核发布/驳回、整份下架</td><td>DocumentService；<code>documents</code>、<code>chunks</code></td></tr>
+<tr><td>FR-31/32/33</td><td>混合检索、SSE 问答、参考来源卡片</td><td>RetrievalService、QaService；<code>qa_records</code>、<code>qa_citations</code></td></tr>
+<tr><td>FR-35</td><td>每日配额（FAQ 命中不计入）</td><td>QuotaService；<code>users.quota_date/quota_used</code></td></tr>
+<tr><td>FR-41</td><td>纠错提交与教师处理（采纳版本 +1）</td><td>CorrectionService；<code>corrections</code></td></tr>
+<tr><td>FR-45</td><td>强制下架（整份资料、须填原因）</td><td>DocumentService.offline；DT-04 事务</td></tr>
+<tr><td>FR-71/72</td><td>参数配置、审计日志</td><td>ParamService、AuditService；<code>system_params</code>、<code>audit_logs</code></td></tr>
+</tbody></table>
+<h4>1.4.2 一期 P1（核心应完成 / 可选后置）</h4>
+<table><thead><tr><th>需求</th><th>内容</th><th>交付级别</th></tr></thead><tbody>
+<tr><td>FR-34</td><td>提问历史、收藏、软删除</td><td><strong>P1 核心</strong></td></tr>
+<tr><td>FR-42</td><td>未命中清单与教师处置</td><td><strong>P1 核心</strong>（复用 <code>qa_records</code> 的拒答记录）</td></tr>
+<tr><td>FR-43</td><td>课程问答集 FAQ，命中不计配额</td><td><strong>P1 核心</strong></td></tr>
+<tr><td>FR-61、FR-69</td><td>教师热点与运营看板（仅 5 项指标）</td><td><strong>P1 核心</strong></td></tr>
+<tr><td>FR-64</td><td>问答与纠错综合查询</td><td><strong>P1 核心</strong></td></tr>
+<tr><td>FR-36</td><td>站内通知（审核/纠错/下架）</td><td><strong>P1 可选/后置</strong></td></tr>
+<tr><td>FR-62</td><td>切片引用排行、零结果词等资料使用统计</td><td><strong>P1 可选/后置</strong></td></tr>
+<tr><td>FR-66</td><td>语料问题反馈与办结</td><td><strong>P1 可选/后置</strong></td></tr>
+</tbody></table>
+<blockquote>一期看板口径按本次拍板收敛为 5 项：<strong>总提问数、命中率、拒答率、未命中热点词、资料数量</strong>。不实现评价、低分关注、切片引用排行与零结果词排行。</blockquote>
+<h4>1.4.3 二期 P2（不开发，仅预留）</h4>
+<table><thead><tr><th>需求/规则</th><th>处理方式</th></tr></thead><tbody>
+<tr><td>FR-44、FR-65、FR-68、BR-18、BR-21</td><td>不建表、不写接口；P2 预留 <code>qa_ratings</code>/<code>sample_checks</code> 扩展说明</td></tr>
+<tr><td>FR-51/52/53/54、BR-06/07/15/17/20</td><td>不建 <code>violations</code>/<code>credit_logs</code> 表；仅在 <code>users</code> 预留 <code>credit_score</code> 注释字段</td></tr>
+<tr><td>FR-63、FR-67</td><td>不实现滥用统计与受限管理</td></tr>
+<tr><td>FR-73</td><td>不实现数据导出/清理策略配置</td></tr>
+<tr><td>V-06/M-12</td><td><code>documents.version</code>/<code>chunks.version</code> 保留，但一期不做多版本精确下架过滤；下架按整份资料</td></tr>
+</tbody></table>
+<h3>1.5 术语与设计约定</h3>
+<table><thead><tr><th>术语</th><th>设计含义</th></tr></thead><tbody>
+<tr><td>Document</td><td>一份课程资料，审核/驳回/下架的唯一操作粒度；状态见 SM-01</td></tr>
+<tr><td>Chunk</td><td>语义分块后的只读检索单元；不单独审核、不单独下架</td></tr>
+<tr><td>处理中</td><td>对外统一状态，内部含 <code>parsing</code>/<code>embedding</code> 两个阶段；不对外暴露子状态</td></tr>
+<tr><td>处理失败</td><td>解析或向量化失败；保存 <code>failure_stage</code> 与 <code>error_message</code>，教师可重试</td></tr>
+<tr><td>参考来源卡片</td><td>前端展示的资料名、章节、位置、片段、相似度与“查看原文”入口</td></tr>
+<tr><td>下架优先</td><td>DT-04：整份资料下架优先于纠错采纳；同事务关闭纠错单、禁止版本 +1</td></tr>
+<tr><td>只读关注</td><td>评价/抽检的 P2 展示口径；一期不实现，不产生状态流转</td></tr>
+</tbody></table>
+<hr>
+<h2>第 2 章 总体系统架构与技术选型依据</h2>
+<h3>2.1 四层架构</h3>
+<p>系统采用 <strong>B/S 四层架构</strong>：</p>
+<ol>
+<li><strong>表现层</strong>：学生/教师/管理员浏览器；原生 ES Modules 单页应用；SSE 客户端；参考来源卡片与错误状态。</li>
+<li><strong>应用接口层</strong>：FastAPI Routers；JWT 鉴权与 RBAC；请求校验；SSE Endpoint；统一错误信封。</li>
+<li><strong>领域服务层</strong>：AuthService、CourseService、DocumentService、RetrievalService、QaService、CorrectionService、FaqService、DashboardService、ParamService、AuditService。</li>
+<li><strong>数据与外部适配层</strong>：SQLAlchemy + SQLite/MySQL；Chroma 向量库；BM25 索引；本地文件存储；LLM/Embedding API；PyMuPDF/python-docx 解析器。</li>
+</ol>
+<p>架构图见 <code>models/src/HLD-01-architecture.puml</code>，导出版本见 <code>models/export/HLD-01-architecture.svg</code> / <code>.png</code>。</p>
+<h3>2.2 运行时拓扑</h3>
+<pre><code>Browser (原生 ES Modules + fetch/ReadableStream)
+        │  HTTPS / JSON / SSE
+        ▼
+FastAPI (uvicorn) ── JWT/RBAC ── 统一错误信封
+        │
+        ├── AuthService / CourseService / DocumentService
+        ├── RetrievalService ── Chroma（向量）+ BM25/jieba（关键词）
+        ├── QaService ── LLM API（生成/Embedding）
+        ├── CorrectionService / FaqService / DashboardService
+        └── AuditService
+        │
+        ├── SQLite（开发/演示）或 MySQL（部署）
+        ├── Chroma persistent directory（本地进程）
+        ├── BM25 内存索引（启动时从已发布 Chunk 重建）
+        └── storage/documents/&lt;doc_id&gt;/（原始文件）</code></pre>
+<ul>
+<li>单进程 uvicorn 即可运行；生产可多 worker，但 BM25 索引需每 worker 自建或在发布/下架事件后广播失效。</li>
+<li>Chroma 采用 <code>PersistentClient</code>，数据目录 <code>data/chroma/</code>；不引入独立向量数据库服务。</li>
+<li>文件存储一期使用本地磁盘；P2 可替换为对象存储。</li>
+</ul>
+<h3>2.3 Python 技术栈复用与 RAG 增量演进对照说明</h3>
+<table><thead><tr><th>能力</th><th>复用底座</th><th>针对性增量演进</th><th>选型理由</th><th>关联需求</th></tr></thead><tbody>
+<tr><td>后端框架</td><td>Python 生态 / FastAPI</td><td>RESTful + SSE 双协议</td><td>学习成本低、异步友好、OpenAPI 自动生成</td><td>FR-01~FR-72、NFR-11</td></tr>
+<tr><td>ORM/迁移</td><td>SQLAlchemy 2.0 + Alembic</td><td>11 张核心表 + 种子脚本</td><td>关系模型清晰、迁移可重复</td><td>第 4 章</td></tr>
+<tr><td>数据库</td><td>SQLite / MySQL</td><td>SQLite 开发演示，MySQL 部署可切换</td><td>零运维起步、SQL 兼容</td><td>NFR-01/03</td></tr>
+<tr><td>认证</td><td>本地账号 + JWT</td><td>单 JWT 24h；替代 CAS/IF-01</td><td>去除 SSO 联调成本；后续可换 CAS 适配器</td><td>FR-01、NFR-04</td></tr>
+<tr><td>文档解析</td><td>PyMuPDF / python-docx</td><td>按标题/代码块/公式边界语义分块 500~800 字</td><td>覆盖 PDF/DOCX 主流课程资料</td><td>FR-21/22、BR-01</td></tr>
+<tr><td>向量检索</td><td>Chroma</td><td>本地持久化 collection；按 <code>course_id/doc_id/status</code> 过滤</td><td>零独立运维、Python 原生</td><td>BR-02/05</td></tr>
+<tr><td>关键词检索</td><td>rank_bm25 + jieba</td><td>与向量结果融合排序</td><td>弥补专有名词/公式召回</td><td>BR-02/05</td></tr>
+<tr><td>生成/Embedding</td><td>LLM API</td><td>服务端托管 Key；超时/重试/降级</td><td>不在客户端暴露 Key</td><td>IF-02、ST-17</td></tr>
+<tr><td>流式输出</td><td>SSE</td><td><code>references</code>/<code>delta</code>/<code>done</code>/<code>error</code> 分帧</td><td>浏览器原生可读、实现简单</td><td>NFR-11</td></tr>
+<tr><td>前端</td><td>现有 <code>prototype/</code> 原生模块</td><td>重构为 ES Modules + 真实 API/SSE；保留零构建</td><td>复用交互资产、避免框架学习成本</td><td>FR-31~FR-69</td></tr>
+<tr><td>通知</td><td>站内消息轮询</td><td>替代 NOTIFY/IF-03；P1 可选</td><td>不引入邮件/公众号通道</td><td>FR-36（可选）</td></tr>
+<tr><td>教务名单</td><td>种子数据</td><td>替代 IF-04；初始化课程/选课/授课关系</td><td>课程项目无需真实教务联调</td><td>FR-02、AS-03</td></tr>
+<tr><td>测试</td><td>pytest</td><td>单元 + TestClient 集成 + 假 LLM</td><td>与 FastAPI 生态一致</td><td>NFR-08</td></tr>
+</tbody></table>
+<h3>2.4 关键架构决策（ADR）</h3>
+<table><thead><tr><th>编号</th><th>决策</th><th>理由</th><th>代价/边界</th></tr></thead><tbody>
+<tr><td>ADR-01</td><td>后端采用 FastAPI，REST + SSE</td><td>复用 Python 生态；SSE 实现简单</td><td>SSE 需关闭反向代理缓冲</td></tr>
+<tr><td>ADR-02</td><td>单 JWT 24h，不做 refresh token 表</td><td>缩短鉴权实现与联调时间</td><td>过期需重新登录；无服务端注销黑名单</td></tr>
+<tr><td>ADR-03</td><td>解析/向量化用 FastAPI <code>BackgroundTasks</code>，不建独立 job 表</td><td>减少表与运维；短周期足够</td><td>进程崩溃会丢任务；启动时回收超时“处理中”记录</td></tr>
+<tr><td>ADR-04</td><td>核心表控制在 11 张；通知/反馈后置</td><td>保障 P0 主链路</td><td>P1 可选功能可能延期</td></tr>
+<tr><td>ADR-05</td><td>Chroma 本地持久化 + BM25 内存索引</td><td>零独立运维；召回互补</td><td>索引需在发布/下架/纠错后刷新</td></tr>
+<tr><td>ADR-06</td><td>前端原生 ES Modules，不引入 Vue/Vite</td><td>复用 prototype，零构建、低学习成本</td><td>需自行封装状态与 SSE 解析</td></tr>
+<tr><td>ADR-07</td><td>FAQ 命中在配额校验前判断</td><td>与 BR-03 一致：FAQ 不计配额</td><td>FAQ 匹配策略先用关键词全匹配（M-09 候选）</td></tr>
+<tr><td>ADR-08</td><td>下架与纠错采纳共用事务锁，下架优先</td><td>消除 DT-04 并发冲突</td><td>SQLite 需 <code>BEGIN IMMEDIATE</code>；MySQL 用 <code>SELECT ... FOR UPDATE</code></td></tr>
+</tbody></table>
+<h3>2.5 工程目录树</h3>
+<pre><code>.
+├─ backend/
+│  ├─ app/
+│  │  ├─ main.py                 # FastAPI 入口、路由注册、异常处理
+│  │  ├─ api/                    # 路由层：auth/courses/documents/search/qa/corrections/faqs/admin
+│  │  ├─ core/                   # 配置、JWT、密码、RBAC、错误码
+│  │  ├─ domain/                 # 规则常量：Document/Qa 状态、阈值、错误枚举
+│  │  ├─ services/               # Auth/Course/Document/Retrieval/Qa/Correction/Faq/Dashboard/Param/Audit
+│  │  ├─ repositories/           # SQLAlchemy 查询与事务
+│  │  ├─ models/                 # ORM 实体（11 张核心表）
+│  │  ├─ schemas/                # Pydantic DTO：ChunkDTO/SearchHitDTO/QaStreamEvent
+│  │  └─ integrations/           # llm.py/chroma.py/bm25.py/parser.py/storage.py
+│  ├─ migrations/                # Alembic
+│  ├─ scripts/seed.py            # 统一种子：关系库 + Chroma
+│  └─ tests/                     # pytest：unit + TestClient
+├─ web/                          # 生产前端（由 prototype/ 迁移重构）
+│  ├─ index.html
+│  ├─ css/
+│  └─ js/
+│     ├─ api.js                  # fetch 封装、JWT、错误码
+│     ├─ sse.js                  # POST SSE + ReadableStream 解析
+│     ├─ store.js                # 页面状态
+│     ├─ views/                  # library/qa/mine/admin/quality/dashboard
+│     └─ components/             # citation-card/toast/quota-badge
+├─ prototype/                    # 保留为需求验证证据，不接生产 API
+├─ docs/
+│  ├─ api/openapi.yaml           # 契约唯一源
+│  └─ design/                    # 本说明书与图
+├─ models/src/HLD-01-architecture.puml
+├─ models/src/HLD-02-er-diagram.puml
+├─ data/chroma/                  # Chroma 持久化目录
+├─ storage/documents/            # 原始上传文件
+├─ docker-compose.yml
+├─ Dockerfile
+└─ README.md</code></pre>
+<h3>2.6 非功能设计</h3>
+<table><thead><tr><th>质量属性</th><th>设计措施</th></tr></thead><tbody>
+<tr><td>性能</td><td>检索 topK 小；Chroma/BM25 均本地；SSE 首字优先；分页查询；必要索引见 4.4</td></tr>
+<tr><td>可用性/降级</td><td>LLM 超时/失败 → 降级返回 topK 原文片段（ST-17）；Chroma 不可用 → 回退 BM25；BM25 不可用 → 回退向量</td></tr>
+<tr><td>数据一致性</td><td>配额原子更新；下架/纠错同事务；审计与业务同事务写入</td></tr>
+<tr><td>SQLite 并发</td><td>初始化强制 <code>PRAGMA journal_mode=WAL</code>、<code>PRAGMA busy_timeout=5000</code>；写事务使用 <code>BEGIN IMMEDIATE</code>，避免 <code>BackgroundTasks</code> 与请求事务互相锁死</td></tr>
+<tr><td>检索索引刷新</td><td>资料发布/下架/纠错采纳提交后调用 <code>RetrievalService.invalidate_bm25(course_id)</code>；按课程标记失效并在下次查询前轻量重建</td></tr>
+<tr><td>安全</td><td>服务端逐请求 RBAC；JWT 24h；密码 bcrypt；上传文件类型/大小校验；LLM Key 仅服务端</td></tr>
+<tr><td>隐私</td><td>学生仅见本人；教师仅本课程；看板仅汇总；不训练、不导出整册（M-17 待确认）</td></tr>
+<tr><td>可观测性</td><td>结构化日志、<code>qa_records.first_token_ms</code>、审计日志、健康检查</td></tr>
+<tr><td>可测试性</td><td>种子数据固定；LLM/Chroma 适配器可注入 fake；pytest 集成测试</td></tr>
+</tbody></table>
+<hr>
+<h2>第 3 章 核心模块与 RAG 链路设计</h2>
+<h3>3.1 模块划分与职责</h3>
+<table><thead><tr><th>模块</th><th>职责</th><th>不做什么</th></tr></thead><tbody>
+<tr><td>AuthService</td><td>本地账号登录、密码校验、JWT 签发、当前用户</td><td>不做 CAS/SSO；不做 refresh token</td></tr>
+<tr><td>CourseService</td><td>课程可见范围、选课/授课关系、角色过滤</td><td>不做教务同步（种子替代）</td></tr>
+<tr><td>DocumentService</td><td>上传、解析、语义分块、向量化、审核、驳回、整份下架、重试</td><td>不按 Chunk 审核/下架；不做多版本精确过滤</td></tr>
+<tr><td>RetrievalService</td><td>Chroma 向量召回 + BM25 召回 + 融合排序 + 阈值判定</td><td>不生成答案；不扣配额</td></tr>
+<tr><td>QaService</td><td>前置校验、FAQ 优先、2 轮 Query 改写、SSE 编排、拒答/降级、引用快照</td><td>不直接改资料状态</td></tr>
+<tr><td>CorrectionService</td><td>提交纠错、教师采纳/驳回、版本 +1、下架保护</td><td>不直接改 Document 状态</td></tr>
+<tr><td>FaqService</td><td>FAQ 维护与命中</td><td>不参与向量检索</td></tr>
+<tr><td>DashboardService</td><td>5 项看板指标 + 未命中热点词</td><td>不做评价/低分关注/引用排行</td></tr>
+<tr><td>ParamService</td><td>参数读写、BR-14 生效口径</td><td>不回溯修改历史</td></tr>
+<tr><td>AuditService</td><td>审计写入与查询</td><td>不允许业务模块绕过</td></tr>
+<tr><td>NotificationPort</td><td>P1 可选站内消息；P0 仅保留接口占位</td><td>不在 P0 建表</td></tr>
+</tbody></table>
+<h3>3.2 语料入库异步流水线（处理中/处理失败合并态）</h3>
+<p><strong>状态映射</strong>（与 SRS SM-01 / V-13 一致）：</p>
+<table><thead><tr><th>对外状态</th><th>内部 stage</th><th>触发</th><th>结果</th></tr></thead><tbody>
+<tr><td>已上传 <code>uploaded</code></td><td>—</td><td>上传成功</td><td>写入 <code>documents</code>，返回 202</td></tr>
+<tr><td>处理中 <code>processing</code></td><td><code>parsing</code> / <code>embedding</code></td><td>BackgroundTasks 启动</td><td>前端轮询/刷新可见</td></tr>
+<tr><td>处理失败 <code>process_failed</code></td><td><code>failure_stage=parsing/embedding</code></td><td>解析或向量化异常</td><td>保存 <code>error_message</code>，教师可重试</td></tr>
+<tr><td>待审核 <code>pending_review</code></td><td>—</td><td>分块+向量化成功</td><td>教师审核</td></tr>
+<tr><td>已驳回 <code>rejected</code></td><td>—</td><td>教师驳回（理由必填）</td><td>可上传新版本</td></tr>
+<tr><td>已发布 <code>published</code></td><td>—</td><td>教师审核通过</td><td>进入检索</td></tr>
+<tr><td>已下架 <code>offline</code></td><td>—</td><td>教师下架（原因必填）</td><td>退出检索；DT-04 事务</td></tr>
+</tbody></table>
+<p><strong>执行流程</strong>：</p>
+<ol>
+<li><code>POST /courses/{course_id}/documents</code> 保存文件到 <code>storage/documents/&lt;doc_id&gt;/</code>，插入 <code>documents(status=uploaded)</code> 与审计，立即返回 <code>202</code>。</li>
+<li><code>BackgroundTasks</code> 调用 <code>DocumentPipeline.run(doc_id)</code>：</li>
+</ol>
+<ul>
+<li><code>ST-01</code>：<code>status=processing, processing_stage=parsing</code>；</li>
+<li><code>ST-02</code>：解析文本 → 语义分块（500~800 字，重叠 50，优先标题/代码块/公式/句末边界）→ 写 <code>chunks</code>；</li>
+<li><code>ST-05</code>：调用 Embedding API → 写 Chroma；<code>status=pending_review</code>；</li>
+<li><code>ST-03/ST-06</code>：任一步异常 → <code>status=process_failed</code>，写 <code>failure_stage/error_message</code>。</li>
+</ul>
+<ol>
+<li><code>POST /documents/{id}/retry</code>：仅 <code>process_failed</code> 可重试；按 <code>failure_stage</code> 从解析或向量化阶段恢复；重试前清理该资料的旧 Chunk/Chroma 向量，避免重复。</li>
+<li><strong>进程崩溃恢复</strong>：应用启动时扫描 <code>status=processing AND processing_started_at &lt; now-10min</code> 的记录，置为 <code>process_failed(error_message='worker interrupted')</code>，教师可重试。</li>
+<li><strong>幂等</strong>：同一 <code>doc_id</code> 的 pipeline 使用数据库行锁；重复触发若状态不是 <code>uploaded/process_failed</code> 则直接返回当前状态。</li>
+</ol>
+<h3>3.3 文档解析与语义分块</h3>
+<table><thead><tr><th>文件类型</th><th>解析器</th><th>分块策略</th></tr></thead><tbody>
+<tr><td>PDF</td><td>PyMuPDF (<code>fitz</code>)</td><td>按标题/段落/页码顺序抽取；代码块与公式区域优先成块</td></tr>
+<tr><td>DOCX</td><td>python-docx</td><td>按标题层级、段落、表格与代码样式切分</td></tr>
+<tr><td>Markdown/TXT</td><td>内置读取</td><td>按 <code>#</code> 标题、空行、代码围栏切分</td></tr>
+</tbody></table>
+<p>分块规则：</p>
+<ul>
+<li>目标单块 500~800 字，重叠 50 字；</li>
+<li>优先在标题、空行、句末（。！？；）、代码围栏、公式块边界截断；</li>
+<li>无边界时才按上限兜底截断，并在 <code>chunks</code> 中保留 <code>loc</code> 便于核对；</li>
+<li>每个 Chunk 写入 <code>doc_id/seq/chapter/loc/text/text_len/version=1/vector_ref</code>；</li>
+<li>审核/驳回/下架均针对 <code>documents</code>，不单独修改 Chunk 状态。</li>
+</ul>
+<h3>3.4 双路混合检索与阈值拒答（BR-02 / BR-05）</h3>
+<p><strong>索引</strong>：</p>
+<ul>
+<li>Chroma collection <code>course_chunks</code>，向量 ID 使用 <code>chunk:&lt;chunk_id&gt;</code>；metadata 包含 <code>course_id/doc_id/chunk_id/status</code>。</li>
+<li>BM25 使用 <code>rank_bm25.BM25Okapi</code>，语料为 <code>jieba</code> 分词后的已发布 Chunk 文本；启动时从数据库重建。</li>
+<li>发布/下架/纠错修订后：Chroma 新增/删除/更新对应向量；并调用 <code>RetrievalService.invalidate_bm25(course_id)</code> 标记该课程索引失效，下次查询前按课程轻量重建 BM25（不做全库重建）。</li>
+</ul>
+<p><strong>查询流程</strong>：</p>
+<ol>
+<li>取候选：Chroma top 20 + BM25 top 20；按 <code>chunk_id</code> 去重。</li>
+<li>归一化：分别对向量分与 BM25 分做 min-max 归一化。</li>
+<li>融合：<code>fusion = 0.6 <em> vector_norm + 0.4 </em> bm25_norm</code>（权重可配置；P2 可用 RRF 替代）。</li>
+<li>排序取 topK=5。</li>
+<li>阈值判定：<code>top_fusion &gt;= sim_threshold</code>（当前候选 0.55，含边界）→ 有依据；否则拒答。</li>
+<li>引用：仅取融合分 ≥ 阈值的 1~3 条；写 <code>qa_citations</code> 快照（资料名、章节、位置、片段、分数）。</li>
+</ol>
+<blockquote>0.55 是原型候选值；接入真实 Embedding/Rerank 后必须用 30~50 条标准问答集重新校准，不能直接作为最终验收阈值。</blockquote>
+<h3>3.5 最近 2 轮 Query 改写（M-10）</h3>
+<ul>
+<li>取同一用户、同一课程最近 2 条已完成问答（<code>answered/refused</code>，排除 FAQ 与已删除）。</li>
+<li>将“原问题 + 最近 2 轮问题/答案摘要”交给 LLM 做 Query 改写，输出检索用 query；原文仍展示给学生。</li>
+<li><code>qa_records.rewritten_query</code> 保存改写结果，便于审计与复现。</li>
+<li>改写失败时回退原问题，不阻塞问答；不承诺无限多轮。</li>
+</ul>
+<h3>3.6 SSE 分帧事件协议（NFR-11）</h3>
+<p><strong>传输约定</strong>：</p>
+<ul>
+<li><code>POST /api/v1/courses/{course_id}/qa/stream</code>；</li>
+<li><code>Content-Type: text/event-stream; charset=utf-8</code>；</li>
+<li><code>Cache-Control: no-cache</code>；<code>X-Accel-Buffering: no</code>；</li>
+<li>每 15 秒发送注释心跳 <code>: ping</code>；</li>
+<li>事件 <code>id</code> 单调递增；客户端断线后不自动重放（问答是有状态操作，重试需新请求）。</li>
+</ul>
+<p><strong>事件顺序</strong>：</p>
+<table><thead><tr><th>事件</th><th>时机</th><th>data 关键字段</th></tr></thead><tbody>
+<tr><td><code>references</code></td><td>检索完成、生成前</td><td><code>qa_id</code>、<code>citations[]</code>、<code>degraded</code></td></tr>
+<tr><td><code>delta</code></td><td>生成过程中多次</td><td><code>text</code></td></tr>
+<tr><td><code>done</code></td><td>生成完成/拒答/降级</td><td><code>qa_id</code>、<code>status</code>、<code>quota_left</code>、<code>ttft_ms</code>、<code>total_ms</code>、<code>degraded</code>、<code>refusal</code>、<code>suggestion</code></td></tr>
+<tr><td><code>error</code></td><td>流中异常</td><td><code>code</code>、<code>message</code>、<code>degraded</code></td></tr>
+</tbody></table>
+<p><strong>前置失败</strong>（未开始流）：直接返回 HTTP 4xx JSON 错误信封，不建立 SSE。</p>
+<p><strong>示例</strong>：</p>
+<pre><code>event: references
+data: {&quot;qa_id&quot;:&quot;Q-20261208-001&quot;,&quot;degraded&quot;:false,&quot;citations&quot;:[{&quot;no&quot;:1,&quot;chunk_id&quot;:&quot;C01-S02&quot;,&quot;doc_title&quot;:&quot;软件工程-第3章-需求分析&quot;,&quot;chapter&quot;:&quot;第 3 章&quot;,&quot;loc&quot;:&quot;切片 2/7&quot;,&quot;snippet&quot;:&quot;结构化分析方法使用数据流图（DFD）……&quot;,&quot;score&quot;:0.72}]}
+
+event: delta
+data: {&quot;text&quot;:&quot;需求分析阶段的核心产出是&quot;}
+
+event: delta
+data: {&quot;text&quot;:&quot;需求规格说明书，并用数据流图描述加工与数据流动。&quot;}
+
+event: done
+data: {&quot;qa_id&quot;:&quot;Q-20261208-001&quot;,&quot;status&quot;:&quot;answered&quot;,&quot;quota_left&quot;:19,&quot;ttft_ms&quot;:820,&quot;total_ms&quot;:3400,&quot;degraded&quot;:false,&quot;refusal&quot;:false}</code></pre>
+<p><strong>拒答示例</strong>：</p>
+<pre><code>event: done
+data: {&quot;qa_id&quot;:&quot;Q-20261208-002&quot;,&quot;status&quot;:&quot;refused&quot;,&quot;refusal&quot;:true,&quot;suggestion&quot;:&quot;可尝试关键词：需求分析、数据流图、ER 图&quot;,&quot;quota_left&quot;:19,&quot;ttft_ms&quot;:300,&quot;total_ms&quot;:520}</code></pre>
+<p><strong>降级示例</strong>（LLM 失败，返回 topK 原文片段）：</p>
+<pre><code>event: references
+data: {&quot;qa_id&quot;:&quot;Q-20261208-003&quot;,&quot;degraded&quot;:true,&quot;citations&quot;:[...]}
+
+event: done
+data: {&quot;qa_id&quot;:&quot;Q-20261208-003&quot;,&quot;status&quot;:&quot;answered&quot;,&quot;degraded&quot;:true,&quot;message&quot;:&quot;生成服务暂不可用，已返回检索原文片段&quot;,&quot;quota_left&quot;:19}</code></pre>
+<h3>3.7 下架与纠错并发事务锁（DT-04）</h3>
+<p><strong>下架事务 <code>DocumentService.offline</code></strong>：</p>
+<pre><code>BEGIN IMMEDIATE (SQLite) / BEGIN (MySQL)
+1. SELECT document FOR UPDATE；校验 status=published、原因非空、教师属于本课程
+2. UPDATE documents SET status='offline', offline_reason=?, offline_at=now
+3. 找出该资料关联的、仍为 correcting 的 qa_records（通过 qa_citations.doc_id）
+4. UPDATE qa_records SET status='answered'（恢复已回答）
+5. UPDATE corrections SET status='closed', closed_reason='document_offline'
+6. INSERT audit_logs（before/after、原因、操作人）
+7. NotificationPort.notify_offline(...)（P0 使用空适配器，仅写事件日志，不执行 INSERT notifications；P1 建表后才切换为站内消息适配器）
+COMMIT
+事务提交后：删除/失效 Chroma 中该 doc_id 的向量；调用 RetrievalService.invalidate_bm25(course_id)</code></pre>
+<blockquote><strong>P0 通知口径</strong>：4.2 节明确 P0 不建 <code>notifications</code> 表。因此 3.7 下架事务与纠错流程中的通知一律通过 <code>NotificationPort</code> 空适配器落到事件日志（<code>audit_logs</code> 或应用日志），<strong>不得出现 <code>INSERT notifications</code> SQL</strong>；P1 可选阶段再实现站内消息表与轮询接口。</blockquote>
+<p><strong>纠错采纳 <code>CorrectionService.accept</code></strong>：</p>
+<pre><code>BEGIN
+1. SELECT correction FOR UPDATE；校验 pending
+2. SELECT 关联 qa/chunks/documents FOR UPDATE
+3. 若任一关联 document.status='offline'：
+   - correction.status='closed'；qa.status='answered'；写审计；COMMIT；返回 CORRECTION_CLOSED_BY_OFFLINE
+4. 否则：更新 chunk.text、chunk.version=version+1；qa.revised=true；correction.status='accepted'
+5. 写审计；COMMIT
+事务后：更新 Chroma 向量；调用 RetrievalService.invalidate_bm25(course_id)</code></pre>
+<p><strong>关键点</strong>：</p>
+<ul>
+<li>下架与纠错采纳必须使用同一把资料级锁（<code>documents</code> 行锁），避免“下架后仍版本 +1”；</li>
+<li>下架优先：若下架先提交，纠错采纳读取到 <code>offline</code> 后拒绝；若纠错先提交，下架仍可关闭剩余纠错单；</li>
+<li>任何拒绝路径不产生业务数据变化，只写事件日志（ST-13/ST-22 口径）。</li>
+</ul>
+<h3>3.8 并行解耦契约（Day 1 起互不阻塞）</h3>
+<p>由 <strong>刘建修在 Day 1</strong> 交付：</p>
+<ol>
+<li><strong>一键建库</strong>：<code>Base.metadata.create_all()</code> 建 11 张核心表（D1 中午前完成；Alembic 迁移脚本后续补齐，不作为 D1 阻塞项）；</li>
+<li><strong>统一种子脚本 <code>backend/scripts/seed.py</code></strong>：</li>
+</ol>
+<ul>
+<li>关系库：2 门课程（C001/C002）、7 个账号（1 管理员/2 教师/4 学生）、选课与授课关系、7 份资料（覆盖 published/pending_review/processing/process_failed/offline）、22 个切片、2 条 FAQ；</li>
+<li>Chroma：按同一批 <code>chunk_id</code> 写入 <code>course_chunks</code> collection（向量可由真实 Embedding API 或确定性占位向量生成，字段与真实链路一致）；</li>
+<li>BM25：从种子 Chunk 构建初始索引。</li>
+</ul>
+<ol>
+<li><strong>共享 DTO</strong>：<code>ChunkDTO</code>、<code>SearchHitDTO</code>、<code>QaStreamEvent</code>、<code>ErrorEnvelope</code> 放入 <code>backend/app/schemas/</code>；</li>
+<li><strong>OpenAPI 契约</strong>：<code>docs/api/openapi.yaml</code> 冻结 P0/P1 路由与错误码。</li>
+</ol>
+<p>解耦效果：</p>
+<ul>
+<li><strong>沈家炜</strong>可在 Chen 的真实解析器完成前，直接用种子 Chunk 开发混合检索、Query 改写、SSE 与拒答；</li>
+<li><strong>陈景标</strong>可独立开发上传/解析/分块/审核/下架，只要写入同一 <code>documents/chunks</code> 表与 Chroma 接口；</li>
+<li><strong>陈高阳</strong>可用种子数据与 <code>docs/api/openapi.yaml</code> 开发前端，SSE 用 mock 事件流联调；</li>
+<li>三方每天通过 PR 合并到 <code>main</code>（或当日集成 PR），接口变更必须同时改 OpenAPI 与 DTO。</li>
+</ul>
+<hr>
+<h2>第 4 章 数据库设计（ER 模型与核心表结构）</h2>
+<h3>4.1 ER 模型</h3>
+<p>ER 图见 <code>models/src/HLD-02-er-diagram.puml</code>，导出版本见 <code>models/export/HLD-02-er-diagram.svg</code> / <code>.png</code>。</p>
+<h3>4.2 核心表清单（11 张，P0/P1）</h3>
+<table><thead><tr><th>#</th><th>表名</th><th>用途</th><th>期次</th></tr></thead><tbody>
+<tr><td>1</td><td><code>users</code></td><td>本地账号、角色、状态、每日配额计数</td><td>P0</td></tr>
+<tr><td>2</td><td><code>courses</code></td><td>课程与公开范围</td><td>P0</td></tr>
+<tr><td>3</td><td><code>course_members</code></td><td>选课/授课关系</td><td>P0</td></tr>
+<tr><td>4</td><td><code>documents</code></td><td>整份资料、状态机、处理阶段/错误</td><td>P0</td></tr>
+<tr><td>5</td><td><code>chunks</code></td><td>语义分块后的只读检索单元</td><td>P0</td></tr>
+<tr><td>6</td><td><code>qa_records</code></td><td>问答记录、拒答处置、SSE 指标</td><td>P0</td></tr>
+<tr><td>7</td><td><code>qa_citations</code></td><td>参考来源卡片快照</td><td>P0</td></tr>
+<tr><td>8</td><td><code>corrections</code></td><td>纠错工单与下架关闭</td><td>P0</td></tr>
+<tr><td>9</td><td><code>faqs</code></td><td>课程问答集</td><td>P1 核心</td></tr>
+<tr><td>10</td><td><code>system_params</code></td><td>业务参数配置</td><td>P0</td></tr>
+<tr><td>11</td><td><code>audit_logs</code></td><td>关键操作审计</td><td>P0</td></tr>
+</tbody></table>
+<p><strong>P1 可选/后置表（不占 11 张核心额度）</strong>：</p>
+<table><thead><tr><th>表名</th><th>用途</th><th>处理</th></tr></thead><tbody>
+<tr><td><code>notifications</code></td><td>站内消息轮询（FR-36）</td><td>Sprint 2 有余量再建；P0 仅事件日志</td></tr>
+<tr><td><code>feedbacks</code></td><td>语料问题反馈（FR-66）</td><td>Sprint 2 有余量再建；不阻塞 P0</td></tr>
+</tbody></table>
+<p><strong>P2 预留（不建表/不开发）</strong>：</p>
+<table><thead><tr><th>预留项</th><th>说明</th></tr></thead><tbody>
+<tr><td><code>qa_ratings</code> / <code>qa_records.rating*</code></td><td>评价与低分关注（FR-68 P2）</td></tr>
+<tr><td><code>violations</code></td><td>违规记录（FR-51/52/53 P2）</td></tr>
+<tr><td><code>credit_logs</code> / <code>users.credit_score</code></td><td>信用分（BR-06/07 P2）；一期仅注释字段</td></tr>
+<tr><td><code>sample_checks</code></td><td>抽检登记（FR-65 P2）</td></tr>
+<tr><td>多版本精确下架</td><td><code>documents.version</code>/<code>chunks.version</code> 保留；精确过滤逻辑 P2</td></tr>
+</tbody></table>
+<h3>4.3 核心表结构定义</h3>
+<blockquote>以下为逻辑结构；D1 由 <code>Base.metadata.create_all()</code> 一键建表，Alembic 迁移在 Sprint 1 后续补齐。时间统一 UTC 存储、接口返回 ISO 8601。</blockquote>
+<h4>4.3.1 <code>users</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>BIGINT</td><td>PK，自增</td></tr>
+<tr><td><code>account</code></td><td>VARCHAR(64)</td><td>UNIQUE，学号/工号/管理员账号</td></tr>
+<tr><td><code>password_hash</code></td><td>VARCHAR(255)</td><td>bcrypt，不返回前端</td></tr>
+<tr><td><code>display_name</code></td><td>VARCHAR(64)</td><td>姓名</td></tr>
+<tr><td><code>role</code></td><td>VARCHAR(16)</td><td><code>student/teacher/sysadmin</code></td></tr>
+<tr><td><code>status</code></td><td>VARCHAR(16)</td><td><code>active/disabled</code></td></tr>
+<tr><td><code>quota_date</code></td><td>DATE</td><td>当前配额日期</td></tr>
+<tr><td><code>quota_used</code></td><td>INT</td><td>当日已用次数，默认 0；原子更新</td></tr>
+<tr><td><code>credit_score</code></td><td>INT</td><td>P2 预留，默认 100，一期不读写</td></tr>
+<tr><td><code>created_at/updated_at</code></td><td>DATETIME</td><td>审计时间</td></tr>
+</tbody></table>
+<p>索引：<code>UNIQUE(account)</code>；<code>(role,status)</code>。</p>
+<h4>4.3.2 <code>courses</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>BIGINT</td><td>PK</td></tr>
+<tr><td><code>code</code></td><td>VARCHAR(32)</td><td>UNIQUE，如 C001</td></tr>
+<tr><td><code>name</code></td><td>VARCHAR(128)</td><td>课程名</td></tr>
+<tr><td><code>term</code></td><td>VARCHAR(32)</td><td>学期</td></tr>
+<tr><td><code>visibility</code></td><td>VARCHAR(16)</td><td><code>enrolled/public</code></td></tr>
+<tr><td><code>status</code></td><td>VARCHAR(16)</td><td><code>active/archived</code></td></tr>
+<tr><td><code>created_at/updated_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<p>索引：<code>UNIQUE(code)</code>。</p>
+<h4>4.3.3 <code>course_members</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>BIGINT</td><td>PK</td></tr>
+<tr><td><code>course_id</code></td><td>BIGINT</td><td>FK → courses</td></tr>
+<tr><td><code>user_id</code></td><td>BIGINT</td><td>FK → users</td></tr>
+<tr><td><code>relation</code></td><td>VARCHAR(16)</td><td><code>student/teacher</code></td></tr>
+<tr><td><code>created_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<p>约束：<code>UNIQUE(course_id,user_id,relation)</code>；索引 <code>(user_id,course_id)</code>、<code>(course_id,relation)</code>。</p>
+<h4>4.3.4 <code>documents</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>BIGINT</td><td>PK</td></tr>
+<tr><td><code>course_id</code></td><td>BIGINT</td><td>FK → courses</td></tr>
+<tr><td><code>title</code></td><td>VARCHAR(255)</td><td>资料名</td></tr>
+<tr><td><code>doc_type</code></td><td>VARCHAR(32)</td><td>课件/讲义/教材/习题/公告</td></tr>
+<tr><td><code>chapter</code></td><td>VARCHAR(128)</td><td>章节</td></tr>
+<tr><td><code>version</code></td><td>INT</td><td>默认 1；纠错修订递增</td></tr>
+<tr><td><code>status</code></td><td>VARCHAR(24)</td><td><code>uploaded/processing/process_failed/pending_review/rejected/published/offline</code></td></tr>
+<tr><td><code>processing_stage</code></td><td>VARCHAR(16)</td><td><code>parsing/embedding</code>，仅 processing 时有效</td></tr>
+<tr><td><code>failure_stage</code></td><td>VARCHAR(16)</td><td><code>parsing/embedding</code>，仅 process_failed 时有效</td></tr>
+<tr><td><code>error_message</code></td><td>TEXT</td><td>失败原因（脱敏）</td></tr>
+<tr><td><code>processing_started_at/finished_at</code></td><td>DATETIME</td><td>启动恢复扫描</td></tr>
+<tr><td><code>retry_count</code></td><td>INT</td><td>默认 0</td></tr>
+<tr><td><code>storage_path</code></td><td>VARCHAR(512)</td><td>原始文件路径</td></tr>
+<tr><td><code>text_hash</code></td><td>VARCHAR(64)</td><td>去重/幂等辅助</td></tr>
+<tr><td><code>uploaded_by</code></td><td>BIGINT</td><td>FK → users</td></tr>
+<tr><td><code>reviewed_by</code></td><td>BIGINT</td><td>FK → users，可空</td></tr>
+<tr><td><code>reviewed_at</code></td><td>DATETIME</td><td>可空</td></tr>
+<tr><td><code>reject_note</code></td><td>TEXT</td><td>驳回理由</td></tr>
+<tr><td><code>offline_reason</code></td><td>TEXT</td><td>下架原因</td></tr>
+<tr><td><code>pending_since</code></td><td>DATETIME</td><td>BR-08 提醒候选</td></tr>
+<tr><td><code>created_at/updated_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<p>索引：<code>(course_id,status)</code>、<code>(uploaded_by)</code>、<code>(processing_started_at)</code>。</p>
+<h4>4.3.5 <code>chunks</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>VARCHAR(32)</td><td>PK，如 <code>C01-S02</code></td></tr>
+<tr><td><code>doc_id</code></td><td>BIGINT</td><td>FK → documents</td></tr>
+<tr><td><code>seq</code></td><td>INT</td><td>资料内序号</td></tr>
+<tr><td><code>chapter</code></td><td>VARCHAR(128)</td><td>章节</td></tr>
+<tr><td><code>loc</code></td><td>VARCHAR(64)</td><td>位置描述（切片 2/7）</td></tr>
+<tr><td><code>text</code></td><td>TEXT</td><td>分块正文</td></tr>
+<tr><td><code>text_len</code></td><td>INT</td><td>字符数</td></tr>
+<tr><td><code>version</code></td><td>INT</td><td>默认 1；纠错采纳 +1</td></tr>
+<tr><td><code>vector_ref</code></td><td>VARCHAR(64)</td><td>Chroma 向量 ID</td></tr>
+<tr><td><code>created_at/updated_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<p>索引：<code>(doc_id,seq)</code>；<code>(doc_id,version)</code>。</p>
+<h4>4.3.6 <code>qa_records</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>VARCHAR(32)</td><td>PK，如 <code>Q-20261208-001</code></td></tr>
+<tr><td><code>user_id</code></td><td>BIGINT</td><td>FK → users</td></tr>
+<tr><td><code>course_id</code></td><td>BIGINT</td><td>FK → courses</td></tr>
+<tr><td><code>question</code></td><td>TEXT</td><td>原问题，≤1000 字（应用层校验）</td></tr>
+<tr><td><code>rewritten_query</code></td><td>TEXT</td><td>2 轮上下文改写结果</td></tr>
+<tr><td><code>answer</code></td><td>TEXT</td><td>答案（流式结束后落库）</td></tr>
+<tr><td><code>status</code></td><td>VARCHAR(16)</td><td><code>submitted/retrieving/answered/refused/correcting/closed</code></td></tr>
+<tr><td><code>source</code></td><td>VARCHAR(16)</td><td><code>generated/faq/degraded</code></td></tr>
+<tr><td><code>asked_at/done_at</code></td><td>DATETIME</td><td>—</td></tr>
+<tr><td><code>first_token_ms</code></td><td>INT</td><td>TTFT 采样</td></tr>
+<tr><td><code>total_ms</code></td><td>INT</td><td>总耗时</td></tr>
+<tr><td><code>retrieval_meta</code></td><td>JSON</td><td>topK/融合分/阈值/降级原因</td></tr>
+<tr><td><code>unanswered_disposition</code></td><td>VARCHAR(16)</td><td>拒答记录：<code>pending/supplemented/out_of_scope</code></td></tr>
+<tr><td><code>deleted</code></td><td>BOOLEAN</td><td>软删除（BR-13）</td></tr>
+<tr><td><code>favorite</code></td><td>BOOLEAN</td><td>收藏</td></tr>
+<tr><td><code>revised</code></td><td>BOOLEAN</td><td>纠错采纳后“已修订”</td></tr>
+<tr><td><code>created_at/updated_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<p>索引：<code>(user_id,asked_at)</code>、<code>(course_id,status)</code>、<code>(course_id,asked_at)</code>；拒答查询 <code>(status,unanswered_disposition)</code>。</p>
+<h4>4.3.7 <code>qa_citations</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>BIGINT</td><td>PK</td></tr>
+<tr><td><code>qa_id</code></td><td>VARCHAR(32)</td><td>FK → qa_records</td></tr>
+<tr><td><code>no</code></td><td>INT</td><td>1~3</td></tr>
+<tr><td><code>chunk_id</code></td><td>VARCHAR(32)</td><td>FK → chunks</td></tr>
+<tr><td><code>doc_id</code></td><td>BIGINT</td><td>FK → documents</td></tr>
+<tr><td><code>doc_title_snapshot</code></td><td>VARCHAR(255)</td><td>引用时快照</td></tr>
+<tr><td><code>chapter_snapshot</code></td><td>VARCHAR(128)</td><td>引用时快照</td></tr>
+<tr><td><code>loc_snapshot</code></td><td>VARCHAR(64)</td><td>引用时快照</td></tr>
+<tr><td><code>snippet</code></td><td>TEXT</td><td>高相关片段</td></tr>
+<tr><td><code>score</code></td><td>DECIMAL(6,4)</td><td>融合分</td></tr>
+<tr><td><code>offline_snapshot</code></td><td>BOOLEAN</td><td>资料下架后历史引用标注</td></tr>
+</tbody></table>
+<p>索引：<code>(qa_id,no)</code>；<code>(doc_id)</code>。</p>
+<h4>4.3.8 <code>corrections</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>VARCHAR(32)</td><td>PK</td></tr>
+<tr><td><code>qa_id</code></td><td>VARCHAR(32)</td><td>FK → qa_records</td></tr>
+<tr><td><code>user_id</code></td><td>BIGINT</td><td>提交学生</td></tr>
+<tr><td><code>err_type</code></td><td>VARCHAR(16)</td><td><code>citation/content/wording</code></td></tr>
+<tr><td><code>note</code></td><td>TEXT</td><td>问题说明</td></tr>
+<tr><td><code>status</code></td><td>VARCHAR(16)</td><td><code>pending/accepted/rejected/closed</code></td></tr>
+<tr><td><code>review_note</code></td><td>TEXT</td><td>教师处理意见</td></tr>
+<tr><td><code>reviewed_by</code></td><td>BIGINT</td><td>教师</td></tr>
+<tr><td><code>reviewed_at</code></td><td>DATETIME</td><td>—</td></tr>
+<tr><td><code>revised_chunk_ids</code></td><td>VARCHAR(255)</td><td>采纳时修订的 Chunk</td></tr>
+<tr><td><code>closed_reason</code></td><td>VARCHAR(32)</td><td><code>document_offline</code> 等</td></tr>
+<tr><td><code>created_at/updated_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<p>索引：<code>(status,created_at)</code>、<code>(qa_id)</code>。</p>
+<h4>4.3.9 <code>faqs</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>BIGINT</td><td>PK</td></tr>
+<tr><td><code>course_id</code></td><td>BIGINT</td><td>FK → courses</td></tr>
+<tr><td><code>question</code></td><td>TEXT</td><td>问题</td></tr>
+<tr><td><code>answer</code></td><td>TEXT</td><td>标准答案</td></tr>
+<tr><td><code>keywords</code></td><td>JSON</td><td>关键词数组，全匹配优先</td></tr>
+<tr><td><code>enabled</code></td><td>BOOLEAN</td><td>启用/停用</td></tr>
+<tr><td><code>created_by</code></td><td>BIGINT</td><td>教师</td></tr>
+<tr><td><code>created_at/updated_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<p>索引：<code>(course_id,enabled)</code>。</p>
+<h4>4.3.10 <code>system_params</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>code</code></td><td>VARCHAR(64)</td><td>PK，如 <code>sim_threshold</code>、<code>daily_quota</code>、<code>chunk_size</code>、<code>top_k</code>、<code>question_max_len</code></td></tr>
+<tr><td><code>value_json</code></td><td>JSON</td><td>参数值</td></tr>
+<tr><td><code>value_type</code></td><td>VARCHAR(16)</td><td><code>int/float/string/bool</code></td></tr>
+<tr><td><code>status</code></td><td>VARCHAR(16)</td><td><code>candidate/confirmed/team_reviewed</code></td></tr>
+<tr><td><code>updated_by</code></td><td>BIGINT</td><td>管理员</td></tr>
+<tr><td><code>updated_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<h4>4.3.11 <code>audit_logs</code></h4>
+<table><thead><tr><th>字段</th><th>类型</th><th>约束/说明</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>BIGINT</td><td>PK</td></tr>
+<tr><td><code>actor_id</code></td><td>BIGINT</td><td>操作人/系统</td></tr>
+<tr><td><code>actor_role</code></td><td>VARCHAR(16)</td><td>角色</td></tr>
+<tr><td><code>action</code></td><td>VARCHAR(64)</td><td>如 <code>offline_document</code>、<code>review_correction</code></td></tr>
+<tr><td><code>target_type</code></td><td>VARCHAR(32)</td><td><code>document/qa/correction/param/user</code></td></tr>
+<tr><td><code>target_id</code></td><td>VARCHAR(64)</td><td>对象 ID</td></tr>
+<tr><td><code>before_json/after_json</code></td><td>JSON</td><td>前后值</td></tr>
+<tr><td><code>ip</code></td><td>VARCHAR(64)</td><td>来源 IP</td></tr>
+<tr><td><code>created_at</code></td><td>DATETIME</td><td>—</td></tr>
+</tbody></table>
+<p>索引：<code>(actor_id,created_at)</code>、<code>(target_type,target_id)</code>。</p>
+<h3>4.4 关键事务与索引</h3>
+<table><thead><tr><th>场景</th><th>事务/索引</th></tr></thead><tbody>
+<tr><td>SQLite 连接初始化</td><td>每个连接执行 <code>PRAGMA journal_mode=WAL</code>、<code>PRAGMA busy_timeout=5000</code>；写事务 <code>BEGIN IMMEDIATE</code></td></tr>
+<tr><td>每日配额</td><td><code>UPDATE users SET quota_used=quota_used+1 WHERE id=? AND quota_date=? AND quota_used &lt; ?</code>；若日期变化先重置；索引 <code>users(id)</code></td></tr>
+<tr><td>下架 DT-04</td><td><code>documents</code> 行锁；<code>qa_citations(doc_id)</code> + <code>corrections(status)</code> 定位纠错单；同事务写审计；提交后 <code>invalidate_bm25(course_id)</code></td></tr>
+<tr><td>纠错采纳</td><td><code>corrections</code>、<code>qa_records</code>、<code>chunks</code>、<code>documents</code> 行锁；版本 +1 前检查 <code>documents.status != offline</code>；提交后 <code>invalidate_bm25(course_id)</code></td></tr>
+<tr><td>检索过滤</td><td>先查 <code>documents(status=published)</code> 的 doc_id 集合，再在 Chroma <code>where doc_id in</code> 与 BM25 候选中过滤</td></tr>
+<tr><td>看板</td><td>按 <code>qa_records(course_id,asked_at)</code> 聚合；未命中词来自 <code>qa_records.status=refused</code> 的问题分词</td></tr>
+<tr><td>审计查询</td><td><code>audit_logs(created_at)</code>、<code>(actor_id,created_at)</code></td></tr>
+</tbody></table>
+<h3>4.5 P2 扩展说明</h3>
+<ul>
+<li><code>qa_ratings</code>（或 <code>qa_records.rating</code> 字段）：评价、低分关注只读列表；</li>
+<li><code>violations</code>、<code>credit_logs</code>：信用分、违规、申诉；</li>
+<li><code>sample_checks</code>：抽检登记；</li>
+<li>多版本精确下架：在 <code>chunks</code> 增加 <code>doc_version</code>，下架时按版本过滤；一期仅整份资料下架；</li>
+<li>所有 P2 表/字段不在一期迁移中创建，避免范围蔓延。</li>
+</ul>
+<hr>
+<h2>第 5 章 前后端与算法接口契约（API Specification）</h2>
+<h3>5.1 通用约定</h3>
+<ul>
+<li>Base URL：<code>/api/v1</code>；</li>
+<li>认证：<code>Authorization: Bearer &lt;JWT&gt;</code>；JWT HS256，24 小时过期，载荷 <code>sub(user_id), role, exp</code>；</li>
+<li>请求/响应：<code>application/json</code>；上传为 <code>multipart/form-data</code>；SSE 为 <code>text/event-stream</code>；</li>
+<li>分页：<code>page/page_size</code>，响应 <code>items/total/page/page_size</code>；</li>
+<li>错误信封：</li>
+</ul>
+<pre><code>{
+  &quot;error&quot;: {
+    &quot;code&quot;: &quot;QUOTA_EXCEEDED&quot;,
+    &quot;message&quot;: &quot;已达每日提问配额 20 次，次日 0 点恢复&quot;,
+    &quot;rule&quot;: &quot;BR-03&quot;,
+    &quot;request_id&quot;: &quot;req-...&quot;
+  }
+}</code></pre>
+<ul>
+<li>幂等：上传/审核/下架/纠错处理接受 <code>Idempotency-Key</code>（可选）；重复键返回首次结果；</li>
+<li>权限：服务端逐请求校验；UI 隐藏不作为权限控制。</li>
+</ul>
+<h3>5.2 API 路由总表</h3>
+<table><thead><tr><th>模块</th><th>方法</th><th>路由</th><th>角色</th><th>期次</th><th>说明</th></tr></thead><tbody>
+<tr><td>认证</td><td>POST</td><td><code>/auth/login</code></td><td>公开</td><td>P0</td><td>本地账号登录，返回单 JWT（24h）</td></tr>
+<tr><td>个人</td><td>GET</td><td><code>/me</code></td><td>全部</td><td>P0</td><td>当前用户信息与课程范围</td></tr>
+<tr><td>课程</td><td>GET</td><td><code>/courses</code></td><td>全部</td><td>P0</td><td>可见课程列表</td></tr>
+<tr><td>权限</td><td>GET</td><td><code>/admin/users</code></td><td>SYS</td><td>P0</td><td>用户与角色列表</td></tr>
+<tr><td>权限</td><td>PATCH</td><td><code>/admin/users/{user_id}/role</code></td><td>SYS</td><td>P0</td><td>分配角色（FR-02）</td></tr>
+<tr><td>检索</td><td>GET</td><td><code>/courses/{course_id}/search</code></td><td>STU/TCH</td><td>P0</td><td>混合检索，<code>q/doc_type/chapter/top_k</code></td></tr>
+<tr><td>切片</td><td>GET</td><td><code>/chunks/{chunk_id}</code></td><td>STU/TCH</td><td>P0</td><td>只读切片原文与出处</td></tr>
+<tr><td>问答</td><td>POST</td><td><code>/courses/{course_id}/qa/stream</code></td><td>STU</td><td>P0</td><td>SSE 问答：references/delta/done/error</td></tr>
+<tr><td>问答</td><td>GET</td><td><code>/qa</code></td><td>STU/TCH/SYS</td><td>P1</td><td>历史/综合查询（状态/来源/关键词）</td></tr>
+<tr><td>问答</td><td>GET</td><td><code>/qa/{qa_id}</code></td><td>STU/TCH/SYS</td><td>P0</td><td>问答详情</td></tr>
+<tr><td>问答</td><td>DELETE</td><td><code>/qa/{qa_id}</code></td><td>STU</td><td>P1</td><td>软删除本人提问</td></tr>
+<tr><td>问答</td><td>POST</td><td><code>/qa/{qa_id}/favorite</code></td><td>STU</td><td>P1</td><td>收藏/取消收藏</td></tr>
+<tr><td>引用</td><td>GET</td><td><code>/qa/{qa_id}/citations</code></td><td>STU/TCH</td><td>P0</td><td>参考来源卡片</td></tr>
+<tr><td>纠错</td><td>POST</td><td><code>/qa/{qa_id}/corrections</code></td><td>STU</td><td>P0</td><td>7 日内提交纠错</td></tr>
+<tr><td>纠错</td><td>GET</td><td><code>/corrections</code></td><td>TCH</td><td>P0</td><td>本课程纠错单</td></tr>
+<tr><td>纠错</td><td>POST</td><td><code>/corrections/{correction_id}/review</code></td><td>TCH</td><td>P0</td><td>采纳/驳回；采纳版本 +1</td></tr>
+<tr><td>资料</td><td>GET</td><td><code>/courses/{course_id}/documents</code></td><td>STU/TCH</td><td>P0</td><td>资料列表/状态</td></tr>
+<tr><td>资料</td><td>POST</td><td><code>/courses/{course_id}/documents</code></td><td>TCH</td><td>P0</td><td>上传并触发 BackgroundTasks</td></tr>
+<tr><td>资料</td><td>GET</td><td><code>/documents/{document_id}</code></td><td>TCH</td><td>P0</td><td>资料详情/处理阶段</td></tr>
+<tr><td>资料</td><td>GET</td><td><code>/documents/{document_id}/chunks</code></td><td>TCH</td><td>P0</td><td>切片预览</td></tr>
+<tr><td>资料</td><td>POST</td><td><code>/documents/{document_id}/retry</code></td><td>TCH</td><td>P0</td><td>处理失败重试</td></tr>
+<tr><td>资料</td><td>POST</td><td><code>/documents/{document_id}/review</code></td><td>TCH</td><td>P0</td><td>审核通过/驳回</td></tr>
+<tr><td>资料</td><td>POST</td><td><code>/documents/{document_id}/offline</code></td><td>TCH</td><td>P0</td><td>整份下架；DT-04 事务</td></tr>
+<tr><td>FAQ</td><td>GET</td><td><code>/courses/{course_id}/faqs</code></td><td>STU/TCH</td><td>P1</td><td>课程问答集</td></tr>
+<tr><td>FAQ</td><td>POST</td><td><code>/courses/{course_id}/faqs</code></td><td>TCH</td><td>P1</td><td>新增 FAQ</td></tr>
+<tr><td>FAQ</td><td>PUT</td><td><code>/courses/{course_id}/faqs/{faq_id}</code></td><td>TCH</td><td>P1</td><td>修改 FAQ</td></tr>
+<tr><td>FAQ</td><td>DELETE</td><td><code>/courses/{course_id}/faqs/{faq_id}</code></td><td>TCH</td><td>P1</td><td>停用/删除 FAQ</td></tr>
+<tr><td>未命中</td><td>GET</td><td><code>/courses/{course_id}/unanswered</code></td><td>TCH</td><td>P1</td><td>拒答记录（pending）</td></tr>
+<tr><td>未命中</td><td>POST</td><td><code>/unanswered/{qa_id}/disposition</code></td><td>TCH</td><td>P1</td><td>补充资料/标记超纲</td></tr>
+<tr><td>看板</td><td>GET</td><td><code>/courses/{course_id}/dashboard</code></td><td>TCH/SYS</td><td>P1</td><td>5 项指标 + 未命中热点词</td></tr>
+<tr><td>参数</td><td>GET</td><td><code>/admin/params</code></td><td>SYS</td><td>P0</td><td>参数列表</td></tr>
+<tr><td>参数</td><td>PUT</td><td><code>/admin/params/{code}</code></td><td>SYS</td><td>P0</td><td>修改参数（BR-14）</td></tr>
+<tr><td>审计</td><td>GET</td><td><code>/admin/audit-logs</code></td><td>SYS</td><td>P0</td><td>审计查询</td></tr>
+<tr><td>健康</td><td>GET</td><td><code>/health</code></td><td>公开</td><td>P0</td><td>存活/依赖检查</td></tr>
+<tr><td>通知</td><td>GET</td><td><code>/notifications</code></td><td>全部</td><td>P1 可选</td><td>站内消息轮询（FR-36）</td></tr>
+<tr><td>通知</td><td>GET</td><td><code>/notifications/unread-count</code></td><td>全部</td><td>P1 可选</td><td>未读数</td></tr>
+<tr><td>反馈</td><td>POST</td><td><code>/documents/{document_id}/feedback</code></td><td>STU</td><td>P1 可选</td><td>语料问题反馈（FR-66）</td></tr>
+<tr><td>反馈</td><td>GET</td><td><code>/feedbacks</code></td><td>TCH</td><td>P1 可选</td><td>本课程反馈</td></tr>
+<tr><td>反馈</td><td>POST</td><td><code>/feedbacks/{id}/close</code></td><td>TCH</td><td>P1 可选</td><td>必填反馈后办结</td></tr>
+<tr><td>统计</td><td>GET</td><td><code>/courses/{course_id}/stats/usage</code></td><td>TCH</td><td>P1 可选</td><td>FR-62 资料使用统计</td></tr>
+</tbody></table>
+<p><strong>预留 P2 路由（不实现）</strong>：<code>POST /qa/{id}/rating</code>、<code>POST /documents/{id}/sample-checks</code>、<code>/admin/violations</code>、<code>/admin/restrictions</code>、<code>/admin/appeals</code>。</p>
+<h3>5.3 关键请求/响应示例</h3>
+<h4>5.3.1 登录</h4>
+<pre><code>POST /api/v1/auth/login
+Content-Type: application/json
+
+{&quot;account&quot;:&quot;S2023001&quot;,&quot;password&quot;:&quot;******&quot;}</code></pre>
+<pre><code>{
+  &quot;access_token&quot;: &quot;eyJ...&quot;,
+  &quot;token_type&quot;: &quot;bearer&quot;,
+  &quot;expires_in&quot;: 86400,
+  &quot;user&quot;: {&quot;id&quot;: 1, &quot;account&quot;: &quot;S2023001&quot;, &quot;display_name&quot;: &quot;张小明&quot;, &quot;role&quot;: &quot;student&quot;}
+}</code></pre>
+<h4>5.3.2 混合检索</h4>
+<pre><code>GET /api/v1/courses/1/search?q=数据流图&amp;top_k=5
+Authorization: Bearer &lt;JWT&gt;</code></pre>
+<pre><code>{
+  &quot;items&quot;: [
+    {
+      &quot;chunk_id&quot;: &quot;C01-S02&quot;,
+      &quot;doc_id&quot;: 1,
+      &quot;doc_title&quot;: &quot;软件工程-第3章-需求分析&quot;,
+      &quot;chapter&quot;: &quot;第 3 章&quot;,
+      &quot;loc&quot;: &quot;切片 2/7&quot;,
+      &quot;snippet&quot;: &quot;结构化分析方法使用数据流图（DFD）……&quot;,
+      &quot;score&quot;: 0.72,
+      &quot;doc_type&quot;: &quot;课件&quot;
+    }
+  ],
+  &quot;total&quot;: 1,
+  &quot;query&quot;: &quot;数据流图&quot;
+}</code></pre>
+<h4>5.3.3 纠错处理</h4>
+<pre><code>POST /api/v1/corrections/COR-01/review
+Content-Type: application/json
+
+{&quot;decision&quot;:&quot;accept&quot;,&quot;note&quot;:&quot;已核对课件原文并修订&quot;,&quot;new_text&quot;:&quot;修订后的切片文本……&quot;}</code></pre>
+<pre><code>{&quot;correction_id&quot;:&quot;COR-01&quot;,&quot;status&quot;:&quot;accepted&quot;,&quot;qa_id&quot;:&quot;Q-...&quot;,&quot;revised_chunk_ids&quot;:[&quot;C01-S02&quot;],&quot;chunk_version&quot;:2}</code></pre>
+<h3>5.4 SSE 流式报文示例</h3>
+<p>见 3.6。前端 <code>web/js/sse.js</code> 使用 <code>fetch()</code> + <code>ReadableStream</code> 解析，因为原生 <code>EventSource</code> 不支持 POST。</p>
+<pre><code>// 伪代码
+const res = await fetch(`/api/v1/courses/${courseId}/qa/stream`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${jwt}` },
+  body: JSON.stringify({ question, history: lastTwoRounds })
+});
+const reader = res.body.getReader();
+const decoder = new TextDecoder();
+let buffer = '';
+while (true) {
+  const { value, done } = await reader.read();
+  if (done) break;
+  buffer += decoder.decode(value, { stream: true });
+  // 按 \n\n 切事件，解析 event/data/id
+}</code></pre>
+<h3>5.5 规则错误码映射</h3>
+<table><thead><tr><th>HTTP</th><th><code>error.code</code></th><th>触发规则</th><th>说明</th></tr></thead><tbody>
+<tr><td>401</td><td><code>AUTH_INVALID_CREDENTIALS</code></td><td>FR-01</td><td>账号或密码错误</td></tr>
+<tr><td>401</td><td><code>AUTH_TOKEN_EXPIRED</code></td><td>FR-01</td><td>JWT 过期，重新登录</td></tr>
+<tr><td>403</td><td><code>FORBIDDEN</code></td><td>PR-*</td><td>角色/对象范围不允许</td></tr>
+<tr><td>403</td><td><code>COURSE_SCOPE_DENIED</code></td><td>BR-11</td><td>未选课程/非本课程教师</td></tr>
+<tr><td>404</td><td><code>NOT_FOUND</code></td><td>—</td><td>对象不存在</td></tr>
+<tr><td>409</td><td><code>DOC_STATUS_CONFLICT</code></td><td>ST-08/09/10</td><td>当前资料状态不允许操作</td></tr>
+<tr><td>409</td><td><code>CORRECTION_CLOSED_BY_OFFLINE</code></td><td>BR-09/DT-04</td><td>资料已下架，纠错单已关闭</td></tr>
+<tr><td>422</td><td><code>VALIDATION_ERROR</code></td><td>—</td><td>字段缺失/格式错误</td></tr>
+<tr><td>422</td><td><code>QUESTION_TOO_LONG</code></td><td>BR-04</td><td>超过 1000 字</td></tr>
+<tr><td>422</td><td><code>INJECTION_BLOCKED</code></td><td>BR-04/EX-04</td><td>注入/滥用特征，拦截</td></tr>
+<tr><td>422</td><td><code>OFFLINE_REASON_REQUIRED</code></td><td>BR-09</td><td>下架原因必填</td></tr>
+<tr><td>422</td><td><code>CORRECTION_WINDOW_EXPIRED</code></td><td>BR-10</td><td>超过 7 日纠错窗口</td></tr>
+<tr><td>422</td><td><code>FEEDBACK_TEXT_REQUIRED</code></td><td>BR-19</td><td>P1 可选：办结反馈必填</td></tr>
+<tr><td>422</td><td><code>PARAM_INVALID</code></td><td>FR-71</td><td>参数类型/范围非法</td></tr>
+<tr><td>429</td><td><code>QUOTA_EXCEEDED</code></td><td>BR-03</td><td>当日配额用尽</td></tr>
+<tr><td>200 SSE</td><td><code>NO_EVIDENCE</code>（done.refusal=true）</td><td>BR-02</td><td>无依据拒答，不生成答案</td></tr>
+<tr><td>200 SSE</td><td><code>GENERATION_DEGRADED</code>（done.degraded=true）</td><td>ST-17</td><td>LLM 失败，降级原文片段</td></tr>
+</tbody></table>
+<blockquote><code>NO_EVIDENCE</code> 与 <code>GENERATION_DEGRADED</code> 不是 HTTP 错误：问答请求已成功受理，通过 SSE <code>done</code> 事件表达业务结果。</blockquote>
+<h3>5.6 前端页面与接口映射</h3>
+<table><thead><tr><th>页面</th><th>主要接口</th><th>关键交互</th></tr></thead><tbody>
+<tr><td>登录</td><td><code>POST /auth/login</code>、<code>GET /me</code></td><td>JWT 存 <code>sessionStorage</code>；401 回登录</td></tr>
+<tr><td>资料与检索</td><td><code>GET /courses</code>、<code>GET /courses/{id}/search</code>、<code>GET /chunks/{id}</code></td><td>课程切换、筛选、查看原文</td></tr>
+<tr><td>智能问答</td><td><code>POST /courses/{id}/qa/stream</code>、<code>GET /qa/{id}/citations</code></td><td>SSE 打字机、参考来源卡片、拒答/降级提示</td></tr>
+<tr><td>我的提问</td><td><code>GET /qa</code>、<code>DELETE /qa/{id}</code>、<code>POST /qa/{id}/favorite</code></td><td>历史、收藏、软删除</td></tr>
+<tr><td>语料管理</td><td><code>GET/POST /courses/{id}/documents</code>、<code>POST /documents/{id}/retry/review/offline</code></td><td>处理中轮询、审核、下架确认</td></tr>
+<tr><td>质量与反馈</td><td><code>GET /corrections</code>、<code>POST /corrections/{id}/review</code>、FAQ/未命中接口</td><td>纠错处理、FAQ、未命中处置</td></tr>
+<tr><td>运营看板</td><td><code>GET /courses/{id}/dashboard</code></td><td>5 项指标 + 未命中热点词；10 秒刷新</td></tr>
+<tr><td>系统管理</td><td><code>/admin/users</code>、<code>/admin/params</code>、<code>/admin/audit-logs</code></td><td>角色、参数、审计</td></tr>
+</tbody></table>
+<hr>
+<h2>第 6 章 四人小组并行开发分工与增量迭代排期</h2>
+<h3>6.1 模块边界与接口冻结</h3>
+<ul>
+<li><strong>契约唯一源</strong>：<code>docs/api/openapi.yaml</code>；后端路由、Pydantic DTO、前端 <code>api.js</code> 均以此为准。</li>
+<li><strong>共享 DTO</strong>：<code>ChunkDTO</code>、<code>SearchHitDTO</code>、<code>QaStreamEvent</code>、<code>ErrorEnvelope</code>；任何字段变更需在 PR 中同时更新 OpenAPI、后端 schema、前端类型注释（JSDoc）。</li>
+<li><strong>数据库归属</strong>：表结构由刘建修统一维护；其他成员通过 Repository/Service 访问，不直接写跨模块表。</li>
+<li><strong>跨模块事务</strong>：<code>DocumentService</code> 与 <code>CorrectionService</code> 通过 <code>DocumentGate</code>（检查 <code>documents.status</code>）协作；审计/通知统一走 <code>AuditService</code> / <code>NotificationPort</code>。</li>
+<li><strong>每日集成</strong>：每天 18:00 前通过 PR 合并到 <code>main</code>，跑 <code>pytest</code> + 前端冒烟；Sprint 末打 tag 交付。</li>
+</ul>
+<h3>6.2 四人分工</h3>
+<table><thead><tr><th>成员</th><th>模块边界</th><th>负责接口</th><th>负责表</th><th>分支</th><th>关键交付</th></tr></thead><tbody>
+<tr><td><strong>陈景标</strong></td><td>认证、课程权限、资料入库与状态机；DT-04 下架事务</td><td><code>/auth/login</code>、<code>/me</code>、<code>/courses</code>、<code>/courses/{id}/documents</code>、<code>/documents/{id}/retry/review/offline</code>、<code>/admin/users</code></td><td><code>users</code>、<code>courses</code>、<code>course_members</code>、<code>documents</code>、<code>chunks</code>（结构）</td><td><code>feature/auth-doc-pipeline</code></td><td>JWT/RBAC、上传、解析/分块/向量化流水线、审核/驳回/下架事务</td></tr>
+<tr><td><strong>沈家炜</strong></td><td>检索与问答（RAG）、SSE、配额、引用、纠错闭环</td><td><code>/courses/{id}/search</code>、<code>/chunks/{id}</code>、<code>/courses/{id}/qa/stream</code>、<code>/qa<em></code>、<code>/corrections</em></code></td><td><code>qa_records</code>、<code>qa_citations</code>、<code>corrections</code>；更新 <code>chunks.version</code></td><td><code>feature/rag-qa-engine</code></td><td>Chroma+BM25、2 轮改写、阈值拒答、SSE、引用快照、纠错采纳/下架保护</td></tr>
+<tr><td><strong>陈高阳</strong></td><td>生产前端（由 <code>prototype/</code> 迁移重构）、SSE 渲染、参考来源卡片、页面联调</td><td>消费全部 P0/P1 接口</td><td>无（只读 API）</td><td><code>feature/web-frontend</code></td><td><code>web/</code> ES Modules、SSE 打字机、引用卡片、错误码提示、角色视图</td></tr>
+<tr><td><strong>刘建修</strong></td><td>数据平台与运营支撑；一键建库/种子、FAQ/未命中/看板/参数/审计、测试与 CI</td><td>FAQ/未命中/看板/参数/审计接口；可选通知/反馈</td><td><code>faqs</code>、<code>system_params</code>、<code>audit_logs</code>；可选 <code>notifications</code>/<code>feedbacks</code></td><td><code>feature/platform-ops</code></td><td><code>Base.metadata.create_all()</code> + <code>seed.py</code>（关系库+Chroma）、后续 Alembic 迁移、看板聚合、pytest/CI、OpenAPI 契约</td></tr>
+</tbody></table>
+<blockquote>分支按功能域命名，不绑定个人；“当前主责”仅表示本 Sprint 的默认负责人，人员调整时只换分支负责人，不改分支名。</blockquote>
+<h3>6.3 Git 分支与 PR 规范</h3>
+<ul>
+<li>分支：<code>main</code>（受保护、可交付）+ 4 条功能特性分支 + <code>fix/&lt;issue&gt;</code>（可选）；不设长期 <code>dev</code>。</li>
+<li>4 条功能特性分支（按功能域命名，人员可动态调整）：</li>
+<li><code>feature/auth-doc-pipeline</code>：认证鉴权、课程权限、资料入库流水线与 DT-04 下架事务（当前主责：陈景标）</li>
+<li><code>feature/rag-qa-engine</code>：Chroma + BM25 混合检索、SSE 流式问答、配额与纠错闭环（当前主责：沈家炜）</li>
+<li><code>feature/web-frontend</code>：原生 ES Modules 生产前端、SSE 打字机渲染与参考来源卡片（当前主责：陈高阳）</li>
+<li><code>feature/platform-ops</code>：数据底座、FAQ/未命中/看板/参数/审计接口、测试与容器化部署（当前主责：刘建修）</li>
+<li>开发：从 <code>main</code> 拉 <code>feature/*</code>；每日 rebase <code>main</code>；PR 合并回 <code>main</code>。</li>
+<li>PR 必须：</li>
+</ul>
+<ol>
+<li>关联 FR/BR/ST 编号；</li>
+<li>更新/确认 <code>docs/api/openapi.yaml</code>；</li>
+<li><code>pytest</code> 通过；</li>
+<li>前端 <code>typecheck</code>（JSDoc + <code>tsc --allowJs --checkJs</code> 可选）通过；</li>
+<li>至少 1 名非作者 review；跨模块改动需 2 名。</li>
+</ol>
+<ul>
+<li>禁止：直接在 <code>main</code> 提交；绕过审计/权限直接写表；把 P2 功能合入一期。</li>
+</ul>
+<h3>6.4 三个敏捷冲刺（共 2 周 / 14 天）</h3>
+<h4>Sprint 1（第 1~4 天）：MVP 闭环</h4>
+<table><thead><tr><th>天</th><th>陈景标</th><th>沈家炜</th><th>陈高阳</th><th>刘建修</th></tr></thead><tbody>
+<tr><td>D1</td><td>Auth/Course 路由骨架</td><td>检索/QA 接口骨架</td><td>前端 <code>api.js</code>/<code>sse.js</code> 骨架；D1~D2 先用 Mock/原型逻辑开发 SSE 渲染</td><td><strong>D1 中午前完成 <code>Base.metadata.create_all()</code> + <code>seed.py</code> 一键建库与种子初始化 + Chroma 种子 + OpenAPI 冻结</strong></td></tr>
+<tr><td>D2</td><td>JWT 登录、课程范围校验</td><td>BM25 + Chroma 检索、topK/融合</td><td>登录、课程、检索页联调；SSE Mock 切换真实流</td><td>种子校验、pytest 基础、CI；Alembic 迁移可在 D2 后补</td></tr>
+<tr><td>D3</td><td>上传 + 处理中/处理失败骨架</td><td>SSE 问答 + 引用快照 + 配额</td><td>问答页 SSE 打字机 + 引用卡片</td><td>看板/参数/审计骨架</td></tr>
+<tr><td>D4</td><td>资料列表/详情/重试</td><td>拒答/降级、2 轮改写</td><td>端到端联调、错误码提示</td><td>集成测试、Sprint 1 演示</td></tr>
+</tbody></table>
+<blockquote><strong>D1 并行优化</strong>：不等待复杂 Alembic 脚本。刘建修在 D1 中午前用 SQLAlchemy <code>Base.metadata.create_all()</code> + <code>backend/scripts/seed.py</code> 完成一键建库、种子数据与 Chroma 向量初始化；陈高阳 D1~D2 先用 Mock 事件流/原型逻辑完成 SSE 打字机与参考卡片，D2 下午再切真实接口；陈景标与沈家炜从 D1 起直接使用种子库并行开发，实现全员 Day 1 零等待。</blockquote>
+<p><strong>Sprint 1 验收</strong>：登录 → 选课 → 检索 → SSE 问答 → 引用卡片 → 历史；教师上传后可见处理中/失败并重试。</p>
+<h4>Sprint 2（第 5~9 天）：业务全闭环</h4>
+<table><thead><tr><th>天</th><th>陈景标</th><th>沈家炜</th><th>陈高阳</th><th>刘建修</th></tr></thead><tbody>
+<tr><td>D5</td><td>PDF/DOCX 真实解析 + 语义分块</td><td>纠错提交/处理接口</td><td>语料管理页</td><td>FAQ 表/接口</td></tr>
+<tr><td>D6</td><td>审核/驳回 + 审计</td><td>纠错采纳版本 +1</td><td>质量页纠错处理</td><td>未命中清单/处置</td></tr>
+<tr><td>D7</td><td>下架 DT-04 事务</td><td>下架保护/关闭纠错</td><td>下架确认/历史引用标注</td><td>看板 5 项指标</td></tr>
+<tr><td>D8</td><td>处理失败重试/启动恢复</td><td>检索索引刷新（发布/下架/纠错）</td><td>看板/参数/审计页</td><td>可选通知/反馈</td></tr>
+<tr><td>D9</td><td>资料全链路回归</td><td>QA/纠错全链路回归</td><td>全页面走查</td><td>Sprint 2 集成测试/演示</td></tr>
+</tbody></table>
+<p><strong>Sprint 2 验收</strong>：上传 → 处理中 → 待审核 → 发布 → 检索命中；下架自动关闭纠错、禁止版本 +1；纠错采纳版本 +1；FAQ/未命中/看板可用。</p>
+<h4>Sprint 3（第 10~14 天）：评估与交付</h4>
+<table><thead><tr><th>天</th><th>任务</th><th>负责人</th></tr></thead><tbody>
+<tr><td>D10</td><td>30~50 条标准问答集整理；评测脚本</td><td>沈家炜 + 陈高阳</td></tr>
+<tr><td>D11</td><td>命中率/拒答率/TTFT 采样；阈值校准</td><td>沈家炜 + 刘建修</td></tr>
+<tr><td>D12</td><td>pytest 全量回归；前端冒烟；错误码核对</td><td>刘建修 + 全员</td></tr>
+<tr><td>D13</td><td>Dockerfile / docker-compose / 一键启动；种子重置</td><td>刘建修 + 陈景标</td></tr>
+<tr><td>D14</td><td>答辩材料、截图、接口文档、演示脚本归档</td><td>陈高阳 + 全员</td></tr>
+</tbody></table>
+<p><strong>Sprint 3 验收</strong>：P0/P1 核心验收项通过；pytest 0 失败；TTFT 采样有记录；Docker 一键启动；演示脚本可复现。</p>
+<h3>6.5 集成、测试与验收清单</h3>
+<table><thead><tr><th>检查项</th><th>方法</th><th>通过标准</th></tr></thead><tbody>
+<tr><td>登录/权限</td><td>pytest + 手工</td><td>未登录 401；越权 403 且无数据变化</td></tr>
+<tr><td>课程范围</td><td>pytest</td><td>未选课程检索/提问被拒绝（BR-11）</td></tr>
+<tr><td>资料状态机</td><td>pytest</td><td>uploaded→processing→pending_review→published；process_failed 可重试</td></tr>
+<tr><td>审核/驳回</td><td>pytest</td><td>驳回理由必填；发布后才可检索</td></tr>
+<tr><td>下架 DT-04</td><td>集成测试</td><td>下架关闭纠错、通知、禁止版本 +1</td></tr>
+<tr><td>纠错</td><td>pytest</td><td>7 日窗口；采纳版本 +1；驳回理由必填</td></tr>
+<tr><td>混合检索/拒答</td><td>pytest + 评测集</td><td>topK/引用 1~3；无依据拒答；阈值边界含等号</td></tr>
+<tr><td>SSE</td><td>前端 + curl</td><td>事件顺序 references→delta→done；TTFT p95 ≤ 2s（目标）</td></tr>
+<tr><td>配额</td><td>并发测试</td><td>不超发；FAQ 不计入；拒答计入</td></tr>
+<tr><td>审计</td><td>pytest</td><td>关键操作前后值/操作人/时间可查</td></tr>
+<tr><td>看板</td><td>pytest</td><td>5 项指标与未命中热点词正确；无评价/低分关注</td></tr>
+<tr><td>回归</td><td>pytest</td><td>0 失败；覆盖 P0/P1 核心</td></tr>
+</tbody></table>
+<hr>
+<h2>第 7 章 风险与待确认事项</h2>
+<table><thead><tr><th>风险/待确认</th><th>影响</th><th>应对</th></tr></thead><tbody>
+<tr><td>0.55 阈值与融合权重未在真实 Embedding 上校准</td><td>误拒/漏召回</td><td>Sprint 3 用 30~50 条问答集校准；参数可配置</td></tr>
+<tr><td>SSE 被 Nginx/代理缓冲</td><td>打字机失效、TTFT 变差</td><td>响应头 <code>X-Accel-Buffering: no</code>；部署文档注明</td></tr>
+<tr><td>BackgroundTasks 进程崩溃丢任务</td><td>资料卡在处理中</td><td>启动扫描超时 processing → process_failed；教师重试</td></tr>
+<tr><td>SQLite 并发写</td><td>配额/下架事务冲突</td><td>开发用 WAL + <code>BEGIN IMMEDIATE</code>；部署可切 MySQL</td></tr>
+<tr><td>单 JWT 24h 无刷新</td><td>长会话过期</td><td>401 统一回登录；答辩演示可重新登录</td></tr>
+<tr><td>本地文件存储</td><td>多实例不一致</td><td>一期单实例；P2 换对象存储</td></tr>
+<tr><td>P1 可选功能延期</td><td>通知/反馈缺失</td><td>不阻塞 P0；接口保留占位</td></tr>
+<tr><td>M-17 数据边界未确认</td><td>合规风险</td><td>仅校内教学模拟；不训练、不整册导出；正式上线前校方确认</td></tr>
+<tr><td>评价/低分关注 P2</td><td>看板口径与 SRS 早期描述不同</td><td>本文明确一期 5 项指标；P2 再扩展</td></tr>
+</tbody></table>
+<hr>
+<h2>附录 A 需求—模块—表—接口追踪矩阵（P0/P1）</h2>
+<table><thead><tr><th>需求</th><th>模块</th><th>核心表</th><th>接口</th></tr></thead><tbody>
+<tr><td>FR-01/02/03</td><td>AuthService/UserService</td><td><code>users</code>、<code>courses</code>、<code>course_members</code></td><td><code>/auth/login</code>、<code>/me</code>、<code>/admin/users</code>、<code>/admin/users/{id}/role</code></td></tr>
+<tr><td>FR-21/22/23/24</td><td>DocumentService</td><td><code>documents</code>、<code>chunks</code></td><td><code>/courses/{id}/documents</code>、<code>/documents/{id}/retry</code>、<code>/review</code>、<code>/offline</code></td></tr>
+<tr><td>FR-31/32/33</td><td>RetrievalService/QaService</td><td><code>chunks</code>、<code>qa_records</code>、<code>qa_citations</code></td><td><code>/courses/{id}/search</code>、<code>/qa/stream</code>、<code>/qa/{id}/citations</code></td></tr>
+<tr><td>FR-34</td><td>QaService</td><td><code>qa_records</code></td><td><code>/qa</code>、<code>/qa/{id}</code>、<code>DELETE /qa/{id}</code>、<code>/favorite</code></td></tr>
+<tr><td>FR-35</td><td>QuotaService</td><td><code>users</code>（quota 字段）</td><td><code>/qa/stream</code> 前置校验</td></tr>
+<tr><td>FR-36（可选）</td><td>NotificationPort</td><td>可选 <code>notifications</code></td><td><code>/notifications</code>、<code>/notifications/unread-count</code></td></tr>
+<tr><td>FR-41</td><td>CorrectionService</td><td><code>corrections</code>、<code>qa_records</code>、<code>chunks</code></td><td><code>/qa/{id}/corrections</code>、<code>/corrections</code>、<code>/corrections/{id}/review</code></td></tr>
+<tr><td>FR-42</td><td>QaService/DashboardService</td><td><code>qa_records</code></td><td><code>/courses/{id}/unanswered</code>、<code>/unanswered/{id}/disposition</code></td></tr>
+<tr><td>FR-43</td><td>FaqService</td><td><code>faqs</code></td><td><code>/courses/{id}/faqs</code></td></tr>
+<tr><td>FR-45</td><td>DocumentService</td><td><code>documents</code></td><td><code>/documents/{id}/offline</code></td></tr>
+<tr><td>FR-61/69</td><td>DashboardService</td><td><code>qa_records</code>、<code>documents</code></td><td><code>/courses/{id}/dashboard</code></td></tr>
+<tr><td>FR-62（可选）</td><td>DashboardService</td><td><code>qa_records</code>、<code>qa_citations</code></td><td><code>/courses/{id}/stats/usage</code></td></tr>
+<tr><td>FR-64</td><td>QaService</td><td><code>qa_records</code>、<code>corrections</code></td><td><code>GET /qa</code>、<code>GET /corrections</code></td></tr>
+<tr><td>FR-66（可选）</td><td>FeedbackService</td><td>可选 <code>feedbacks</code></td><td><code>/documents/{id}/feedback</code>、<code>/feedbacks</code></td></tr>
+<tr><td>FR-71/72</td><td>ParamService/AuditService</td><td><code>system_params</code>、<code>audit_logs</code></td><td><code>/admin/params</code>、<code>/admin/audit-logs</code></td></tr>
+</tbody></table>
+<h2>附录 B 设计变更记录</h2>
+<table><thead><tr><th>版本</th><th>日期</th><th>修改内容</th><th>编制/复核</th></tr></thead><tbody>
+<tr><td>v1.0</td><td><code>2026-12-08</code></td><td>首次形成系统概要设计；对齐 SRS v1.0/V-13；确定 FastAPI + SQLite/MySQL + Chroma + BM25 + 原生 ES Modules；11 张核心表；3 个 Sprint / 14 天排期</td><td>全组；<code>陈景标</code> 汇总，<code>刘建修</code> 复核接口与编号</td></tr>
+</tbody></table>
+</body>
+</html>

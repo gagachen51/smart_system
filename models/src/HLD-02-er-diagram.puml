@@ -1,0 +1,224 @@
+@startuml
+title HLD-02 核心 ER 图（11 张表，P0/P1 一期）\n（notifications/feedbacks 为 P1 可选；P2 仅字段/扩展说明）
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontColor #10305E
+skinparam defaultFontName "Microsoft YaHei"
+skinparam entity {
+  BackgroundColor #F7FAFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+  FontSize 11
+}
+skinparam note {
+  BackgroundColor #FFF6E5
+  BorderColor #C98A00
+  FontColor #5B3A00
+}
+skinparam ArrowColor #2F5DA8
+skinparam ArrowFontColor #10305E
+
+entity "users" as users {
+  * id : BIGINT <<PK>>
+  --
+  * account : VARCHAR(64) <<UK>>
+  * password_hash : VARCHAR(255)
+  * display_name : VARCHAR(64)
+  * role : VARCHAR(16)
+  * status : VARCHAR(16)
+  * quota_date : DATE
+  * quota_used : INT
+  credit_score : INT <<P2 预留>>
+  created_at / updated_at : DATETIME
+}
+
+entity "courses" as courses {
+  * id : BIGINT <<PK>>
+  --
+  * code : VARCHAR(32) <<UK>>
+  * name : VARCHAR(128)
+  * term : VARCHAR(32)
+  * visibility : VARCHAR(16)
+  * status : VARCHAR(16)
+  created_at / updated_at : DATETIME
+}
+
+entity "course_members" as members {
+  * id : BIGINT <<PK>>
+  --
+  * course_id : BIGINT <<FK>>
+  * user_id : BIGINT <<FK>>
+  * relation : VARCHAR(16)
+  * created_at : DATETIME
+}
+
+entity "documents" as documents {
+  * id : BIGINT <<PK>>
+  --
+  * course_id : BIGINT <<FK>>
+  * title : VARCHAR(255)
+  * doc_type : VARCHAR(32)
+  * chapter : VARCHAR(128)
+  * version : INT
+  * status : VARCHAR(24)
+  processing_stage : VARCHAR(16)
+  failure_stage : VARCHAR(16)
+  error_message : TEXT
+  processing_started_at / finished_at : DATETIME
+  retry_count : INT
+  storage_path : VARCHAR(512)
+  text_hash : VARCHAR(64)
+  uploaded_by : BIGINT <<FK>>
+  reviewed_by : BIGINT <<FK>>
+  reviewed_at : DATETIME
+  reject_note / offline_reason : TEXT
+  pending_since : DATETIME
+  created_at / updated_at : DATETIME
+}
+
+entity "chunks" as chunks {
+  * id : VARCHAR(32) <<PK>>
+  --
+  * doc_id : BIGINT <<FK>>
+  * seq : INT
+  * chapter : VARCHAR(128)
+  * loc : VARCHAR(64)
+  * text : TEXT
+  * text_len : INT
+  * version : INT
+  * vector_ref : VARCHAR(64)
+  created_at / updated_at : DATETIME
+}
+
+entity "qa_records" as qa {
+  * id : VARCHAR(32) <<PK>>
+  --
+  * user_id : BIGINT <<FK>>
+  * course_id : BIGINT <<FK>>
+  * question : TEXT
+  rewritten_query : TEXT
+  answer : TEXT
+  * status : VARCHAR(16)
+  * source : VARCHAR(16)
+  asked_at / done_at : DATETIME
+  first_token_ms / total_ms : INT
+  retrieval_meta : JSON
+  unanswered_disposition : VARCHAR(16)
+  deleted / favorite / revised : BOOLEAN
+  created_at / updated_at : DATETIME
+}
+
+entity "qa_citations" as cites {
+  * id : BIGINT <<PK>>
+  --
+  * qa_id : VARCHAR(32) <<FK>>
+  * no : INT
+  * chunk_id : VARCHAR(32) <<FK>>
+  * doc_id : BIGINT <<FK>>
+  doc_title_snapshot : VARCHAR(255)
+  chapter_snapshot : VARCHAR(128)
+  loc_snapshot : VARCHAR(64)
+  snippet : TEXT
+  score : DECIMAL(6,4)
+  offline_snapshot : BOOLEAN
+}
+
+entity "corrections" as corrections {
+  * id : VARCHAR(32) <<PK>>
+  --
+  * qa_id : VARCHAR(32) <<FK>>
+  * user_id : BIGINT <<FK>>
+  * err_type : VARCHAR(16)
+  note : TEXT
+  * status : VARCHAR(16)
+  review_note : TEXT
+  reviewed_by : BIGINT <<FK>>
+  reviewed_at : DATETIME
+  revised_chunk_ids : VARCHAR(255)
+  closed_reason : VARCHAR(32)
+  created_at / updated_at : DATETIME
+}
+
+entity "faqs" as faqs {
+  * id : BIGINT <<PK>>
+  --
+  * course_id : BIGINT <<FK>>
+  * question : TEXT
+  * answer : TEXT
+  keywords : JSON
+  * enabled : BOOLEAN
+  created_by : BIGINT <<FK>>
+  created_at / updated_at : DATETIME
+}
+
+entity "system_params" as params {
+  * code : VARCHAR(64) <<PK>>
+  --
+  value_json : JSON
+  value_type : VARCHAR(16)
+  status : VARCHAR(16)
+  updated_by : BIGINT <<FK>>
+  updated_at : DATETIME
+}
+
+entity "audit_logs" as audit {
+  * id : BIGINT <<PK>>
+  --
+  actor_id : BIGINT
+  actor_role : VARCHAR(16)
+  action : VARCHAR(64)
+  target_type : VARCHAR(32)
+  target_id : VARCHAR(64)
+  before_json / after_json : JSON
+  ip : VARCHAR(64)
+  created_at : DATETIME
+}
+
+users ||--o{ members
+courses ||--o{ members
+courses ||--o{ documents
+documents ||--o{ chunks
+users ||--o{ qa
+courses ||--o{ qa
+qa ||--o{ cites
+chunks ||--o{ cites
+qa ||--o| corrections
+users ||--o{ corrections
+courses ||--o{ faqs
+users ||--o{ audit
+
+note right of users
+  **配额原子计数**：quota_date + quota_used
+  单 JWT 24h，无 refresh_tokens 表
+end note
+
+note right of qa
+  **拒答复用**：status=refused 的记录
+  即“未命中清单”，用 unanswered_disposition 处置
+end note
+
+note bottom of documents
+  **SM-01**：uploaded → processing → pending_review → published
+  → offline；processing 失败 → process_failed（保留 failure_stage）
+  审核/驳回/下架均以整份 Document 为粒度；Chunk 只读
+end note
+
+note bottom of corrections
+  **DT-04**：资料下架同事务将 pending 纠错单置 closed，
+  qa 恢复 answered；禁止对已下架资料执行 chunk.version +1
+  纠错采纳才允许 chunk.version +1
+end note
+
+note bottom of params
+  **P2 预留（不建表）**：
+  qa_ratings / violations / credit_logs / sample_checks
+  多版本精确下架：documents.version + chunks.version 保留字段
+end note
+
+note bottom of faqs
+  **P1 可选后置（不占 11 张核心额度）**：
+  notifications（FR-36）、feedbacks（FR-66）
+end note
+
+@enduml

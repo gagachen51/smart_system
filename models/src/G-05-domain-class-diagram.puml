@@ -1,0 +1,147 @@
+@startuml
+title G-05 领域类图：面向课程学习的智能问答与知识检索系统\n（关联 SRS 3.2/3.3；FR-21~FR-24、FR-32~FR-34、FR-41、FR-51、FR-71）
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #F7FAFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+  ArrowColor #2F5DA8
+}
+skinparam noteBackgroundColor #FFF6E5
+skinparam noteBorderColor #C98A00
+
+class User {
+  +id: 学号/工号
+  +name: 姓名
+  +role: 学生/教师/系统管理员
+  +credit: 信用分(0-100)
+  +limit: 限制状态与截止时间
+}
+
+class Course {
+  +id: 课程编号
+  +name: 课程名
+  +term: 开课学期
+  +visibility: 选课学生/全校公开
+}
+
+class Document {
+  +id: 资料编号
+  +title: 名称
+  +docType: 课件/讲义/教材/习题/公告
+  +chapter: 章节
+  +version: 版本号
+  +status: SM-01 十状态
+  +offlineReason: 下架原因
+}
+
+class Chunk {
+  +id: 切片编号
+  +seq: 序号
+  +chapter: 章节
+  +text: 内容(语义分块500~800字/重叠50)
+  +vector: 向量
+  +version: 版本号
+  +review: 只读关注标记(非状态)
+}
+
+class QaRecord {
+  +id: 提问编号
+  +question: 问题原文(≤1000字)
+  +answer: 答案内容(SSE流式)
+  +status: SM-02 六状态
+  +source: 检索生成/课程问答集/降级模式
+  +rating: 有帮助/无帮助+原因
+  +favorite: 是否收藏
+  +askedAt / doneAt
+}
+
+class Citation {
+  +no: 引用序号
+  +snippet: 原文摘录
+  +similarity: 相似度
+}
+
+class Correction {
+  +id: 纠错编号
+  +errType: 引用/内容/表述
+  +note: 说明
+  +status: 待处理/已采纳/已驳回
+  +reviewNote / reviewedBy
+}
+
+class FaqEntry {
+  +id: 条目编号
+  +question / answer
+  +keywords
+  +enabled
+}
+
+class UnansweredQ {
+  +id: 记录编号
+  +question: 问题原文
+  +disposition: 待处理/已补充/超纲
+}
+
+class Violation {
+  +id: 违规编号
+  +type: 注入/不当内容/批量爬取/越范围
+  +points: 扣分
+  +source: 系统自动/教师登记
+  +status: 生效/申诉中/已撤销
+}
+
+class CreditLog {
+  +id / delta / after
+  +reason / operator / at
+}
+
+class Notification {
+  +id / receiver / type
+  +content / channel / result
+}
+
+class SystemParam {
+  +code: 参数编码
+  +value / confirmState
+  +effectiveAt / modifier
+}
+
+class AuditLog {
+  +id / actor / role
+  +action / target
+  +before / after / at / ip
+}
+
+User "1" --> "0..*" QaRecord : 提问(PR-02)
+User "1" --> "0..*" Violation : 违规(BR-06)
+User "1" --> "0..*" CreditLog
+Course "1" o-- "1..*" Document : 包含(FR-21)
+Course "1" o-- "0..*" FaqEntry : 问答集(FR-43)
+Course "1" o-- "0..*" UnansweredQ : 未命中(FR-42)
+User "1" --> "0..*" Course : 授课/选课(IF-04, BR-11)
+Document "1" *-- "1..*" Chunk : 切片(BR-01)
+QaRecord "1" *-- "1..3" Citation : 引用清单(BR-05)
+Citation "1" --> "1" Chunk : 指向
+QaRecord "1" --> "0..1" Correction : 纠错(BR-10)
+Correction ..> Chunk : 采纳后修订(版本+1, BR-12)
+Violation "0..*" --> "0..1" QaRecord : 关联(BR-04)
+Violation ..> CreditLog : 产生(BR-06)
+SystemParam ..> QaRecord : 影响阈值/配额(BR-14)
+AuditLog ..> Document : 上传/审核/下架留痕(NFR-09)
+AuditLog ..> Chunk : 修订留痕
+Notification ..> User : 通知(BR-16)
+note right of Document
+  状态(SM-01/G-06): 已上传→处理中→待审核
+  →已发布→已下架；
+  失败态: 处理失败(解析/向量化, 可重试)；驳回: 已驳回；
+  V-13: 待复核不再作为资料/切片状态。
+end note
+note right of QaRecord
+  状态(SM-02/G-07): 已提交→检索中
+  →已回答/已拒答→纠错中→已回答→已关闭
+end note
+@enduml

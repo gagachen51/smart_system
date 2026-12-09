@@ -1,0 +1,69 @@
+@startuml
+title G-06 状态图 SM-01：资料（语料）状态机（V-13 合并处理中/处理失败）\n（建模对象=资料 Document；关联 ST-01~ST-13，转换说明表见 A 报告 A.4）
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #F7FAFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+  FontSize 13
+}
+skinparam ArrowColor #2F5DA8
+skinparam noteBackgroundColor #FFF6E5
+skinparam noteBorderColor #C98A00
+
+[*] --> UPLOADED : 教师上传成功\n（PR-05 校验通过，写审计日志）
+
+state "已上传 UPLOADED" as UPLOADED
+state "处理中 PROCESSING\n(解析/语义分块/向量化)" as PROCESSING
+state "处理失败 PROCESS_FAILED\n(保留失败阶段)" as PROCESS_FAILED
+state "待审核 PENDING_REVIEW" as PENDING_REVIEW
+state "已驳回 REJECTED" as REJECTED
+state "已发布 PUBLISHED" as PUBLISHED
+state "已下架 OFFLINE" as OFFLINE
+
+UPLOADED --> PROCESSING : ST-01 流水线开始\n[系统]
+PROCESSING --> PROCESSING : ST-02 解析成功\n[状态保持; 语义分块 BR-01, 内部转入向量化]
+PROCESSING --> PROCESS_FAILED : ST-03 解析异常\n[失败阶段=解析]
+PROCESS_FAILED --> PROCESSING : ST-04 教师重试\n[本课程教师, PR-05]
+PROCESSING --> PENDING_REVIEW : ST-05 向量化成功\n[IF-02]
+PROCESSING --> PROCESS_FAILED : ST-06 向量化失败\n[失败阶段=向量化, EX-06]
+PROCESS_FAILED --> PROCESSING : ST-07 教师重试\n[复用已生成切片]
+PENDING_REVIEW --> PUBLISHED : ST-08 审核通过\n[本课程教师 PR-06, 通知 BR-16]
+PENDING_REVIEW --> REJECTED : ST-09 驳回\n[须填理由, 通知]
+REJECTED --> UPLOADED : 修订后上传新版本\n[FR-24, 版本号+1]
+PUBLISHED --> OFFLINE : ST-10 下架/强制下架\n[PR-07, 须填原因, 整份资料粒度, 审计]
+OFFLINE --> [*]
+REJECTED --> [*]
+
+note right of PUBLISHED
+  <b>进入"已发布"即进入检索与引用范围</b>
+  （AS-04）：仅已发布切片可被检索与引用；
+  待审核/已驳回/已下架切片一律不可见。
+end note
+
+note bottom of OFFLINE
+  下架立即生效（BR-09）：新检索与问答不再引用；
+  历史答案引用保留原文并标注「片段已下架」。
+  <b>V-13 下架优先</b>：若仍有关联「纠错中」记录，
+  自动关闭纠错单并通知学生，禁止切片版本 +1。
+  <b>V-06 列为 P2</b>：多版本精确过滤二期实现。
+end note
+
+note right of PROCESSING
+  <b>V-13 状态合并</b>
+  原「解析中/待向量化」合并为「处理中」；
+  原「解析失败/向量化失败」合并为「处理失败」，
+  内部保留失败阶段供重试。
+  ST-11/ST-12 已废止：评价/抽检仅进入只读统计，
+  不再产生「待复核」状态或迁移边。
+end note
+
+note right of UPLOADED
+  <b>ST-13（状态保持，图外记录）</b>
+  任一校验失败（权限 PR-05/PR-06、课程范围、
+  参数非法、重复提交）：状态保持，
+  不产生资料/切片数据，不写审计日志。
+end note
+@enduml

@@ -1,0 +1,58 @@
+@startuml
+title G-07 状态图 SM-02：问答记录状态机\n（建模对象=问答记录 QaRecord；关联 ST-14~ST-22，转换说明表见 A 报告 A.4）
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #F7FAFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+  FontSize 13
+}
+skinparam ArrowColor #2F5DA8
+skinparam noteBackgroundColor #FFF6E5
+skinparam noteBorderColor #C98A00
+
+[*] --> SUBMITTED : 提交提问\n（DT-03 校验通过, 配额扣减 BR-03）
+
+state "已提交 SUBMITTED" as SUBMITTED
+state "检索中 RETRIEVING" as RETRIEVING
+state "已回答 ANSWERED" as ANSWERED
+state "已拒答 REFUSED" as REFUSED
+state "纠错中 CORRECTING" as CORRECTING
+state "已关闭 CLOSED" as CLOSED
+
+SUBMITTED --> RETRIEVING : ST-14 系统开始检索与生成
+RETRIEVING --> ANSWERED : ST-15 相似度达标\n[BR-02 ≥阈值(含边界), 附1~3条引用 BR-05]
+RETRIEVING --> REFUSED : ST-16 无依据\n[BR-02, 登记未命中 FR-42, 配额照计 V-01]
+RETRIEVING --> ANSWERED : ST-17 生成失败降级\n[IF-02 失败, 仅原文片段并明示]
+ANSWERED --> CORRECTING : ST-18 学生提交纠错\n[本人 PR-09, 7日内 BR-10]
+CORRECTING --> ANSWERED : ST-19 教师处理完毕\n[资料未下架: 采纳→修订+标注/驳回→附理由 BR-12]\n[资料已下架: 自动关闭纠错单, 禁止版本+1 BR-09/V-13]
+ANSWERED --> CLOSED : ST-20 学生删除/保留期归档\n[软删除 BR-13, PR-04]
+REFUSED --> CLOSED : ST-20 学生删除/保留期归档\n[软删除 BR-13]
+
+CLOSED --> [*]
+note right of REFUSED : 拒答不可纠错（无答案可纠），改走语料反馈 FR-66。
+
+note right of ANSWERED
+  <b>ST-21（状态保持，图外记录）</b>
+  评价/修改评价不改变状态，
+  仅评价属性变化（BR-21）；
+  V-13：低分答案仅进入运营看板只读关注统计，
+  不再联动切片「待复核」（ST-11/ST-12 已废止）。
+end note
+
+note bottom of CORRECTING
+  <b>V-13 下架优先于纠错采纳</b>
+  资料下架时若仍存在「纠错中」记录，
+  系统自动关闭纠错单并通知学生；
+  之后禁止对该资料执行切片版本 +1（BR-09）。
+end note
+
+note bottom of SUBMITTED
+  <b>ST-22（状态保持，图外记录）</b>
+  提交时任一校验失败（配额 BR-03、限制 BR-07/15/20、
+  课程范围 BR-11、长度 BR-04）：不产生提问记录、不扣配额；
+  命中注入特征时另记违规（BR-06, EX-04）。
+end note
+@enduml

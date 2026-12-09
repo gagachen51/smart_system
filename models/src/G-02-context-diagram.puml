@@ -1,0 +1,58 @@
+@startuml
+title G-02 系统上下文图：面向课程学习的智能问答与知识检索系统\n（关联 FR-01/FR-21~FR-24/FR-71，IF-01~IF-04）
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam rectangle {
+  BackgroundColor #F7FAFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+}
+skinparam actor {
+  BackgroundColor #F2F7FF
+  BorderColor #2F5DA8
+}
+skinparam ArrowColor #2F5DA8
+skinparam noteBackgroundColor #FFF6E5
+skinparam noteBorderColor #C98A00
+
+left to right direction
+
+actor "学生\n(STU)" as STU
+actor "课程教师\n(TCH，含助教)" as TCH
+actor "系统管理员\n(SYS)" as SYS
+
+rectangle "面向课程学习的智能问答与知识检索系统" as SYSBOX {
+  rectangle "语料管理\n（入库流水线与审核）" as M1
+  rectangle "检索服务" as M2
+  rectangle "问答编排\n（检索增强与引用）" as M3
+  rectangle "质量与反馈\n（纠错/FAQ/抽检）" as M4
+  rectangle "违规与限制" as M5
+  rectangle "统计报表" as M6
+  rectangle "参数与审计" as M7
+}
+
+rectangle "校园统一身份认证\nCAS" as CAS
+rectangle "大语言模型服务\nLLM" as LLM
+rectangle "消息通知服务\nNOTIFY" as NOTIFY
+rectangle "教务课程平台\nACAD" as ACAD
+
+STU --> SYSBOX : 提问 / 检索 / 评价 / 纠错\n（UC-02~UC-09，BR-03/BR-11）
+TCH --> SYSBOX : 上传/审核/下架/抽检/处理纠错\n（UC-11~UC-14、UC-19，PR-05~PR-10、PR-17）
+SYS --> SYSBOX : 参数配置 / 审计查询\n（UC-16/UC-17，PR-13~PR-15）
+
+CAS --> SYSBOX : IF-01 身份认证（入向）
+SYSBOX --> LLM : IF-02 向量化与答案生成（双向）
+SYSBOX --> NOTIFY : IF-03 审核结果/纠错结果/限制通知（出向）
+ACAD --> SYSBOX : IF-04 课程与选课名单（入向）
+
+note bottom of LLM
+  原型中以"关键词匹配打分 + 抽取式答案"
+  模拟 IF-02（见 A 报告 A.6 模拟范围）
+end note
+
+note bottom of ACAD
+  IF-04 同步失败沿用上次名单；
+  名单缺失时按"不可见"处理（BR-11）
+end note
+@enduml

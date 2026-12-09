@@ -1,0 +1,97 @@
+@startuml
+title G-03 用例图：面向课程学习的智能问答与知识检索系统\n（关联 UC-01~UC-23；用例清单见 SRS 2.3）
+
+left to right direction
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam usecase {
+  BackgroundColor #F7FAFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+}
+skinparam actor {
+  BackgroundColor #F2F7FF
+  BorderColor #2F5DA8
+}
+skinparam ArrowColor #2F5DA8
+skinparam rectangle {
+  BorderColor #C8D4E8
+}
+
+actor "学生" as STU
+actor "课程教师" as TCH
+actor "系统管理员" as SYS
+actor "系统\n(定时任务)" as SYSJOB
+actor "CAS" as CAS
+actor "LLM服务" as LLM
+
+rectangle 智能问答与知识检索系统 {
+  usecase "UC-01 统一身份认证登录" as UC01
+  usecase "UC-02 检索课程资料片段" as UC02
+  usecase "UC-03 提交智能问答" as UC03
+  usecase "UC-04 查看引用原文" as UC04
+  usecase "UC-05 收藏答案" as UC05
+  usecase "UC-06 提交纠错" as UC06
+  usecase "UC-07 查看提问历史与收藏" as UC07
+  usecase "UC-08 评价答案" as UC08
+  usecase "UC-09 删除本人提问" as UC09
+  usecase "UC-10 提问处理\n(检索与生成)" as UC10
+  usecase "UC-11 课程语料维护" as UC11
+  usecase "UC-12 语料审核发布/驳回" as UC12
+  usecase "UC-13 强制下架语料" as UC13
+  usecase "UC-14 纠错与滥用申诉处理" as UC14
+  usecase "UC-15 查看疑问热点与统计" as UC15
+  usecase "UC-16 系统参数配置" as UC16
+  usecase "UC-17 查看审计日志" as UC17
+  usecase "UC-18 问答与纠错综合查询" as UC18
+  usecase "UC-19 语料抽检登记（只读统计）" as UC19
+  usecase "UC-20 语料问题反馈与办结" as UC20
+  usecase "UC-21 滥用受限管理" as UC21
+  usecase "UC-22 答案评价与低分关注统计（只读）" as UC22
+  usecase "UC-23 运营数据看板" as UC23
+}
+
+STU --> UC01
+STU --> UC02
+STU --> UC03
+STU --> UC04
+STU --> UC05
+STU --> UC06
+STU --> UC07
+STU --> UC08
+STU --> UC09
+STU --> UC18
+STU --> UC20
+STU --> UC21
+
+TCH --> UC01
+TCH --> UC02
+TCH --> UC11
+TCH --> UC12
+TCH --> UC13
+TCH --> UC14
+TCH --> UC15
+TCH --> UC18
+TCH --> UC19
+TCH --> UC20
+TCH --> UC21
+TCH --> UC22
+TCH --> UC23
+
+SYS --> UC01
+SYS --> UC16
+SYS --> UC17
+SYS --> UC18
+SYS --> UC23
+
+SYSJOB --> UC10
+SYSJOB --> UC21
+
+UC01 ..> CAS : include
+UC03 ..> UC10 : include
+UC10 ..> LLM : include
+UC10 ..> UC21 : extend\n(命中滥用特征)
+UC08 ..> UC22 : 触发联动
+UC06 ..> UC14 : 触发处理
+UC20 ..> UC14 : 办结联动
+@enduml

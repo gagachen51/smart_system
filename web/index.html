@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>课程智能问答与知识检索系统 · Sprint 1</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>课程智能问答与知识检索系统</h1>
+      <p class="hint">Sprint 1 骨架 · 原生 ES Modules · REST + SSE</p>
+    </div>
+    <div id="user-box" class="user-box">未登录</div>
+  </header>
+
+  <main class="wrap">
+    <section class="card" id="login-panel">
+      <h2>登录（本地账号 + JWT 24h）</h2>
+      <div class="row">
+        <label>账号 <input id="account" value="S2023001" autocomplete="username" /></label>
+        <label>密码 <input id="password" type="password" value="Passw0rd!" autocomplete="current-password" /></label>
+        <button id="btn-login">登录</button>
+      </div>
+      <p class="hint">种子账号：S2023001 / S2023002 / T7001 / Y0001；密码均为 <code>Passw0rd!</code>。</p>
+      <p class="hint">Mock 模式：在 URL 后加 <code>?mock=1</code>，无需后端即可演示 SSE 打字机与参考来源卡片。</p>
+    </section>
+
+    <section class="card">
+      <h2>混合检索</h2>
+      <div class="row">
+        <label>课程 <select id="course"><option value="C001">C001 软件工程</option><option value="C002">C002 数据结构</option></select></label>
+        <label>关键词 <input id="query" value="数据流图" /></label>
+        <button id="btn-search">检索</button>
+      </div>
+      <div id="search-results" class="cards"></div>
+    </section>
+
+    <section class="card">
+      <h2>智能问答（SSE）</h2>
+      <div class="row">
+        <label class="grow">问题 <textarea id="question" rows="3">什么是数据流图？</textarea></label>
+        <button id="btn-ask">提问</button>
+      </div>
+      <div id="qa-status" class="hint"></div>
+      <div id="answer" class="answer"></div>
+      <h3>参考来源卡片</h3>
+      <div id="citations" class="cards"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

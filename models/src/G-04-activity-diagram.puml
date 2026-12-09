@@ -1,0 +1,80 @@
+@startuml
+title G-04 活动图：提问—检索—作答/拒答—评价与纠错主流程\n（关联 UC-03/UC-10；BR-02/BR-03/BR-04/BR-05/BR-11；ST-14~ST-21；SC-01/SC-05/SC-07）
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam activity {
+  BackgroundColor #F7FAFF
+  BorderColor #2F5DA8
+  FontColor #10305E
+}
+skinparam activityDiamond {
+  BackgroundColor #FFF6E5
+  BorderColor #C98A00
+}
+skinparam ArrowColor #2F5DA8
+skinparam noteBackgroundColor #FFF6E5
+skinparam noteBorderColor #C98A00
+
+|#F2F7FF|学生|
+start
+:选择课程上下文并输入问题\n(BR-11 已选课程 / BR-04 ≤1000字);
+:点击「提问」;
+note right: KPI-04：全程 ≤3 次点击 (NFR-05)
+
+|#EEEEEE|系统|
+if (前置校验: 限制 BR-07/15/20、\n范围 BR-11、长度 BR-04、配额 BR-03 全部通过?) then (是)
+  :生成问答记录 [已提交]\n扣减当日配额 (ST-14);
+  if (FAQ 命中? (FR-43)) then (是)
+    :返回课程问答集条目\n来源=课程问答集\n(不另计配额, BR-03);
+  else (否)
+    :混合检索 topK=5 已发布切片\n(向量语义 + BM25, BR-05, AS-04);
+    if (最高综合相似度 ≥ 阈值 0.55? (BR-02, 含边界 V-02)) then (是)
+      :基于检索片段生成答案\n附 1~3 条参考来源卡片 (ST-15)\nSSE 流式输出 (NFR-11);
+      |#F2F7FF|学生|
+      :查看答案与参考来源卡片\n点击引用定位原文 (FR-33);
+      if (答案有用?) then (有帮助)
+        :评价「有帮助」(ST-21 状态保持);
+      else (无帮助)
+        :评价「无帮助」+ 原因\n(ST-21; V-13: 仅进入只读关注统计, 不触发 ST-11);
+        if (发现引用/内容错误?) then (是)
+          :提交纠错单 (BR-10, 7日内)\n记录状态 [已回答→纠错中] (ST-18);
+          |#EEEEEE|系统|
+          :通知教师处理 (BR-16);
+          |#EEEEEE|教师|
+          if (核查结论?) then (采纳)
+            :修订切片(版本+1)\n答案标注「已修订」\n(ST-19, BR-12, 审计留痕);
+            note right: V-13：资料下架优先于纠错采纳；\n已下架资料自动关闭纠错单，禁止版本 +1 (BR-09)。
+          else (驳回)
+            :填写理由并通知学生 (ST-19);
+          endif
+        else (否)
+          :结束;
+        endif
+      endif
+    else (否)
+      :无依据拒答: 回复「未找到」\n+ 检索建议 (ST-16, BR-02);
+      :登记未命中清单 (FR-42);
+      |#F2F7FF|学生|
+      :按建议更换关键词\n或提交语料反馈 (FR-66);
+    endif
+  endif
+  :结束;
+else (否)
+  :拒绝并提示具体原因与规则编号\n不产生提问记录、不扣配额 (ST-22 状态保持);
+  note right
+    分支依据 DT-03:
+    - 配额超限 (BR-03) → 次日 0 点恢复
+    - 信用分 <60 (BR-07)
+    - 连续注入限制 (BR-15)
+    - 滥用限制 (BR-20)
+  end note
+  if (提问命中注入/滥用特征? (BR-04)) then (是)
+    :拦截并记违规、扣信用分\n(BR-06, EX-04), 不产生问答记录;
+  else (否)
+    :仅提示原因与解除条件;
+  endif
+  stop
+endif
+stop
+@enduml

@@ -1,0 +1,30 @@
+# Environment / secrets
+.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Local database / vector data
+*.db
+*.db-wal
+*.db-shm
+data/chroma/
+
+# Uploaded course documents (keep placeholder)
+storage/documents/*
+!storage/documents/.gitkeep
+
+# Node (only if tooling is added later)
+node_modules/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
