@@ -20,6 +20,17 @@
 > **命名原则**：分支按功能域命名，不绑定个人。人员调整时只更换分支负责人，不改分支名。
 > **不设长期 `dev` 分支**：每日通过 PR 合并到 `main`，避免双主线漂移。
 
+### 1.1 四份独立任务书（Agent 直接执行）
+
+| 分支 | 任务书 | 当前主责 |
+|---|---|---|
+| `feature/auth-doc-pipeline` | [TASK-01-auth-doc-pipeline.md](tasks/TASK-01-auth-doc-pipeline.md) | 陈景标 |
+| `feature/rag-qa-engine` | [TASK-02-rag-qa-engine.md](tasks/TASK-02-rag-qa-engine.md) | 沈家炜 |
+| `feature/web-frontend` | [TASK-03-web-frontend.md](tasks/TASK-03-web-frontend.md) | 陈高阳 |
+| `feature/platform-ops` | [TASK-04-platform-ops.md](tasks/TASK-04-platform-ops.md) | 刘建修 |
+
+> 每份任务书含 7 个标准章节：模块定位/分支、公共红线、文件与表边界、API 契约、核心逻辑与 Sprint 拆分、Agent Prompt、Git/PR 步骤；可直接复制 Prompt 给对应 Agent。
+
 ---
 
 ## 2. 六条全局公共约束（所有分支、所有 Agent 必须遵守）

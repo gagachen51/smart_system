@@ -40,6 +40,10 @@
 | [B-AI智能体使用验证报告.md](B-AI智能体使用验证报告.md) | AI 关键任务交互、风险说明、证据索引 |
 | [系统概要设计说明书.md](系统概要设计说明书.md) | 四层架构、RAG 链路、11 张核心表、API 契约、分工排期 |
 | [docs/TEAM_WORKFLOW.md](docs/TEAM_WORKFLOW.md) | 四人并行开发与 Agent 协同指南 |
+| [docs/tasks/TASK-01-auth-doc-pipeline.md](docs/tasks/TASK-01-auth-doc-pipeline.md) | 认证鉴权、课程权限、资料流水线与 DT-04 下架事务任务书 |
+| [docs/tasks/TASK-02-rag-qa-engine.md](docs/tasks/TASK-02-rag-qa-engine.md) | 混合检索、SSE 问答、配额与纠错闭环任务书 |
+| [docs/tasks/TASK-03-web-frontend.md](docs/tasks/TASK-03-web-frontend.md) | 原生 ES Modules 前端、SSE 打字机与参考来源卡片任务书 |
+| [docs/tasks/TASK-04-platform-ops.md](docs/tasks/TASK-04-platform-ops.md) | 数据底座、FAQ/未命中/看板/参数/审计/评测/Docker 任务书 |
 | [prototype/README.md](prototype/README.md) | 需求验证原型说明与测试 |
 | [backend/README.md](backend/README.md) | 后端骨架、种子与启动说明 |
 | [web/README.md](web/README.md) | 前端骨架、Mock 模式与 SSE 说明 |
