@@ -78,6 +78,8 @@ docker-compose.yml
 .dockerignore
 ```
 
+> **共享协议只导入、不重定义**：`backend/app/services/ports.py` 已在 `main` 冻结；`AuditService` 实现 `AuditPort`，`NotificationPort` 实现由本任务提供，必须 `from app.services.ports import AuditPort, NotificationPort`，禁止新建同名 Protocol 或改签名。
+
 **共享契约**：`backend/app/schemas/dto.py`、`backend/app/models/`、`backend/scripts/seed.py` 由本任务维护；改动需通知 TASK-01/02/03。
 
 ### 3.2 数据库表边界
@@ -213,7 +215,7 @@ GET /api/v1/health
 
 ### 5.1 `AuditService.write()` 全局切面
 
-签名建议：
+`AuditService` 必须实现 `backend/app/services/ports.py` 已冻结的 `AuditPort`，签名不得变更：
 
 ```python
 AuditService.write(
@@ -235,13 +237,18 @@ AuditService.write(
 
 ### 5.2 `NotificationPort` P0 空适配器
 
+协议已冻结在 `backend/app/services/ports.py`，禁止在本任务或数据库层重新定义：
+
 ```python
-class NotificationPort:
-    def notify_offline(self, user_id: int, content: str) -> None: ...
-    def notify_correction(self, user_id: int, content: str) -> None: ...
+from app.services.ports import NotificationPort, NullNotificationAdapter
+
+# P0 默认：直接使用 main 已提供的 NullNotificationAdapter（只写日志，不写表）
+notification: NotificationPort = NullNotificationAdapter()
+
+# P1 可选：新增表后再实现 DatabaseNotificationAdapter(NotificationPort)
 ```
 
-- P0 实现 `NullNotificationAdapter`：只写应用日志/事件日志，**不写 `notifications` 表**。
+- P0 使用 `NullNotificationAdapter`：只写应用日志/事件日志，**不写 `notifications` 表**。
 - P1 可选时再实现 `DatabaseNotificationAdapter`（新增表，不在一期核心 11 张内）。
 
 ### 5.3 FAQ 关键词匹配优先
@@ -294,6 +301,8 @@ class NotificationPort:
 | Sprint 2（D5~D9） | FAQ 匹配、未命中处置、看板 5 项、参数/审计接口、可选通知/反馈 | 教师可维护 FAQ/处置未命中；看板 5 项正确；参数仅新请求生效 |
 | Sprint 3（D10~D14） | `evaluate.py`、Dockerfile/docker-compose、CI 加固、测试数据归档 | 评测报告生成；Docker 一键启动；pytest/CI 通过 |
 
+> **优先合入节奏（关键）**：Sprint 1 的 D1~D2，本任务必须先实现 `AuditService` 真实类并合并入 `main`，供 TASK-01/02 调用；看板与未命中接口先基于 `seed.py` 已有数据编写查询，不阻塞其他三人。`AuditService` 合入前，TASK-01/02 可暂时使用 `ports.py` 的 `NullAuditAdapter` 进行本地开发，但合并前必须切换为真实 `AuditService`。
+
 ---
 
 ## 6. 一键复制给 AI Agent 的执行提示词（Prompt Template）
@@ -315,20 +324,22 @@ class NotificationPort:
 1) 11 张核心表不随意增表；notifications/feedbacks 为 P1 可选后置；P2 不建表；
 2) 看板只统计总提问数、命中率、拒答率、未命中热点词、资料数量；不实现评价/低分关注/引用排行；
 3) 审计统一 AuditService.write；通知 P0 空适配器，不写 notifications 表；
-4) FAQ 关键词全匹配优先，命中不扣配额；未命中复用 qa_records；
-5) 参数变更按 BR-14 仅对新提问/新语料生效；
-6) seed.py 可重复执行，重建 SQLite + Chroma 22 个切片；
-7) CI 在 push/PR 到 main 时跑 node tests + pytest（无后端用例则跳过）；
-8) 不修改需求文档、attachments/、prototype/；不提交 .db/chroma/.env；不开发 P2。
+4) 从 backend/app/services/ports.py 导入 AuditPort/NotificationPort，禁止重定义同名协议；
+5) FAQ 关键词全匹配优先，命中不扣配额；未命中复用 qa_records；
+6) 参数变更按 BR-14 仅对新提问/新语料生效；
+7) seed.py 可重复执行，重建 SQLite + Chroma 22 个切片；
+8) Sprint 1 D1~D2 优先实现 AuditService 真实类并合入 main；看板/未命中先基于 seed 数据查询，不阻塞其他三人；
+9) CI 在 push/PR 到 main 时跑 node tests + pytest（无后端用例则跳过）；
+10) 不修改需求文档、attachments/、prototype/；不提交 .db/chroma/.env；不开发 P2。
 
 交付：
 - backend/app/api/faqs.py、dashboard.py、admin.py
 - backend/app/services/audit_service.py、notification_port.py、faq_service.py、unanswered_service.py、dashboard_service.py、param_service.py
 - backend/app/repositories/faqs.py、dashboard.py、params.py、audit_logs.py
-- backend/scripts/evaluate.py
+- backend/scripts/evaluate.py、backend/scripts/export_openapi.py（复用/维护）
 - backend/tests/test_faq.py、test_dashboard.py、test_params_audit.py、test_seed_smoke.py
 - Dockerfile、docker-compose.yml、.dockerignore
-- 更新 docs/api/openapi.yaml（P0 子集）
+- 路由与 Pydantic DTO 完成后，由 FastAPI 自动生成 /openapi.json；归档时运行 export_openapi.py；禁止手工修改 docs/api/openapi.yaml
 
 完成后运行 seed + pytest，报告修改文件、测试结果、未完成项。
 ```

@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import hashlib
-import math
 import shutil
 import sys
 from datetime import date, datetime
@@ -32,6 +31,7 @@ import chromadb  # noqa: E402
 
 from app.db import DATABASE_URL, DATA_DIR, SessionLocal, engine  # noqa: E402
 from app.domain.constants import DEFAULT_PARAMS, DOC_STATUS  # noqa: E402
+from app.integrations.embedding import get_embedding_vector  # noqa: E402
 from app.models import (  # noqa: E402
     AuditLog,
     Chunk,
@@ -100,20 +100,6 @@ def _hash_password(raw: str) -> str:
 
 def _text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _embedding(text: str, dim: int = 64) -> list[float]:
-    """确定性占位向量：仅用于种子 Chroma，真实链路替换为 Embedding API。"""
-    raw = hashlib.sha256(text.encode("utf-8")).digest()
-    values: list[float] = []
-    while len(values) < dim:
-        for b in raw:
-            values.append((b / 255.0) * 2.0 - 1.0)
-            if len(values) >= dim:
-                break
-        raw = hashlib.sha256(raw).digest()
-    norm = math.sqrt(sum(v * v for v in values)) or 1.0
-    return [round(v / norm, 6) for v in values]
 
 
 def _reset_local_storage() -> None:
@@ -330,7 +316,7 @@ def seed_chroma() -> int:
             ids=[r[0] for r in rows],
             documents=[r[1] for r in rows],
             metadatas=[r[3] for r in rows],
-            embeddings=[_embedding(r[1]) for r in rows],
+            embeddings=[get_embedding_vector(r[1], force_local=True) for r in rows],
         )
     return collection.count()
 

@@ -42,7 +42,7 @@
 4. **不开发 P2**：不实现评价/低分关注、信用分、申诉、封禁、抽检、多版本精确下架。
 5. **审计/通知不从前端直连**：前端只调用后端接口，不直连数据库/Chroma。
 6. **不复制业务规则**：阈值、配额、纠错窗口、状态机由后端判定；前端只展示与提示。
-7. **接口契约先行**：以 `docs/api/openapi.yaml`、`backend/app/schemas/dto.py` 与 `web/js/sse.js` 事件协议为准；字段变更必须与 TASK-01/02/04 同步。
+7. **接口契约先行**：以 FastAPI 自动生成的 `/openapi.json`、`backend/app/schemas/dto.py` 与 `web/js/sse.js` 事件协议为准；字段变更必须与 TASK-01/02/04 同步，禁止手工维护 `openapi.yaml`。
 
 ---
 
@@ -230,7 +230,7 @@ GET /api/v1/courses/{course_id}/dashboard
 
 - `?mock=1`：`mockQaStream()` 产生 `references`、多次 `delta`、`done`；检索/登录可用本地假数据。
 - 去掉 `?mock=1`：调用真实 `/api/v1`；若 401，回登录。
-- D1~D2 陈高阳先用 Mock 完成页面，D2 下午切真实接口；接口字段以 `docs/api/openapi.yaml` 为准。
+- D1~D2 陈高阳先用 Mock 完成页面，D2 下午切真实接口；接口字段以 FastAPI `/openapi.json` 与 `backend/app/schemas/dto.py` 为准。
 
 ### 5.4 权限与页面可见性
 

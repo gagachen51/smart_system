@@ -71,6 +71,8 @@ backend/tests/test_quota.py
 backend/tests/test_corrections.py
 ```
 
+> **共享协议只导入、不重定义**：`backend/app/services/ports.py` 已在 `main` 冻结；本任务实现 `RetrievalIndexPort` 的适配器时，必须 `from app.services.ports import RetrievalIndexPort, AuditPort, NotificationPort`，禁止新建同名 Protocol 或改签名。
+
 **依赖的共享接口**：
 
 - `TASK-01`：`documents`、`chunks` 已写入；`RetrievalIndexPort.upsert_document/delete_document` 由本任务实现。
@@ -337,8 +339,9 @@ Content-Type: application/json
 3) SSE 顺序 references→delta→done，异常 error；前置校验失败返回 4xx JSON，不建流；
 4) 配额原子更新 users.quota_date/quota_used；FAQ 命中不扣配额；拒答计入；
 5) 纠错采纳前检查 documents.status != offline；下架后拒绝并 closed；发布/下架/纠错后 invalidate_bm25(course_id)；
-6) 通知只调用 NotificationPort，审计只调用 AuditService；不写 notifications 表；
-7) 不修改需求文档、attachments/、prototype/；不提交 .db/chroma/.env；不开发 P2。
+6) 从 backend/app/services/ports.py 导入 RetrievalIndexPort/AuditPort/NotificationPort，禁止重定义同名协议；
+7) 通知只调用 NotificationPort，审计只调用 AuditService；不写 notifications 表；
+8) 不修改需求文档、attachments/、prototype/；不提交 .db/chroma/.env；不开发 P2。
 
 交付：
 - backend/app/api/search.py、qa.py、corrections.py
@@ -346,7 +349,7 @@ Content-Type: application/json
 - backend/app/integrations/chroma.py、bm25.py
 - backend/app/schemas/qa.py
 - backend/tests/test_retrieval.py、test_qa_sse.py、test_quota.py、test_corrections.py
-- 更新 docs/api/openapi.yaml（P0 子集）
+- 路由与 Pydantic DTO 完成后，由 FastAPI 自动生成 /openapi.json 契约；禁止手工修改 docs/api/openapi.yaml
 
 完成后运行 seed + pytest，报告修改文件、测试结果、未完成项与对 TASK-01/TASK-04 的依赖。
 ```

@@ -27,7 +27,10 @@ class Settings:
     chroma_path: str = os.getenv("CHROMA_PATH", str(ROOT_DIR / "data" / "chroma"))
     chroma_collection: str = os.getenv("CHROMA_COLLECTION", "course_chunks")
     storage_dir: str = os.getenv("STORAGE_DIR", str(ROOT_DIR / "storage" / "documents"))
-    cors_origins: tuple[str, ...] = ("http://localhost:8000", "http://127.0.0.1:8000")
+    cors_origins: tuple[str, ...] = (
+        "http://127.0.0.1:8080",
+        "http://localhost:8080",
+    )
 
 
 settings = Settings()

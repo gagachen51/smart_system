@@ -38,9 +38,9 @@
 1. **严禁修改已定稿的需求文档与附件**：`需求规格说明书.md`、`A-需求分析质量验证报告.md`、`B-AI智能体使用验证报告.md`、`attachments/` 只读；设计变更写入 `系统概要设计说明书.md` 或新 ADR。
 2. **严禁提交本地数据库、向量库与真实密钥**：不得提交 `*.db`、`*.db-wal`、`*.db-shm`、`data/chroma/`、`storage/documents/` 下的真实文件、`.env`、任何真实 `LLM_API_KEY`；只提交 `.env.example`。
 3. **不开发 P2 功能**：信用分、申诉、双重 3 次封禁、评价/低分关注、抽检、多版本精确下架过滤一律不进入一期；数据库只保留注释/扩展说明。
-4. **审计与通知走统一接口**：业务模块只能调用 `AuditService.write()` 与 `NotificationPort`；P0 的 `NotificationPort` 是空适配器（只写事件日志），不得直接 `INSERT notifications`。
+4. **审计与通知走统一接口**：业务模块只能调用 `AuditService.write()` 与 `NotificationPort`；P0 的 `NotificationPort` 是空适配器（只写事件日志），不得直接 `INSERT notifications`。三者协议统一从 `backend/app/services/ports.py` 导入，禁止各自重定义同名 Protocol。
 5. **业务规则只在 Service 层实现一处**：路由层只做参数校验/鉴权/序列化；前端不得复制业务规则；页面只负责展示与调用。
-6. **契约先行**：接口以 `docs/api/openapi.yaml` 与 `backend/app/schemas/` 为唯一源；改接口必须同时改 OpenAPI、Pydantic DTO、前端 JSDoc/调用；跨模块接口变更需 2 人 Review。
+6. **契约先行**：接口以 FastAPI 路由 + Pydantic DTO 为唯一源，运行时自动生成 `/openapi.json`；禁止各分支手工维护同一份 `openapi.yaml`。需要归档时由 TASK-04 运行 `backend/scripts/export_openapi.py`。跨模块接口变更需 2 人 Review。
 
 ---
 
@@ -52,6 +52,8 @@
 | 沈家炜 | `feature/rag-qa-engine` | `/courses/{id}/search`、`/chunks/{id}`、`/courses/{id}/qa/stream`、`/qa*`、`/corrections*` | `qa_records`、`qa_citations`、`corrections`；更新 `chunks.version` | Chroma+BM25 融合；topK=5；阈值 0.55 候选；2 轮 Query 改写；SSE `references/delta/done/error`；下架保护 |
 | 陈高阳 | `feature/web-frontend` | 消费全部 P0/P1 接口 | 无（只读 API） | 原生 ES Modules；`fetch`+`ReadableStream` 解析 POST SSE；参考来源卡片；错误码提示；不引入 Vue/Vite |
 | 刘建修 | `feature/platform-ops` | FAQ/未命中/看板/参数/审计；可选通知/反馈 | `faqs`、`system_params`、`audit_logs`；可选 `notifications`/`feedbacks` | `Base.metadata.create_all()` + `seed.py`；看板 5 项指标；审计统一入口；CI/容器化 |
+
+> **共享基础设施（main 已冻结）**：`backend/app/services/ports.py`（`RetrievalIndexPort`/`AuditPort`/`NotificationPort` + Stub）、`backend/app/integrations/embedding.py`（无 Key 本地回退）、`backend/scripts/export_openapi.py`（归档导出）。各分支只导入，不重定义。
 
 ---
 
@@ -90,7 +92,7 @@ git push origin feature/<your-branch>
 
 1. 目标分支：`main`；
 2. 标题：`[feature/<branch>] 简短说明`；
-3. 描述必须写：关联 FR/BR/ST、改动范围、如何验证、是否改 OpenAPI、是否涉及 P2（应为“否”）；
+3. 描述必须写：关联 FR/BR/ST、改动范围、如何验证、是否改路由/DTO、是否涉及 P2（应为“否”）；
 4. 至少 1 名非作者 Review；跨模块/契约改动 2 名；
 5. CI 通过后才能合并；
 6. 合并方式：Squash merge（保持 `main` 历史清晰）。
@@ -117,8 +119,8 @@ git push --force-with-lease origin feature/<your-branch>
 - [ ] 未提交 `.db`、`data/chroma/`、`.env`、真实 Key；
 - [ ] 未引入 P2 功能；
 - [ ] 业务规则只在 Service 层实现；
-- [ ] 审计/通知走 `AuditService`/`NotificationPort`；
-- [ ] 接口变更已同步 OpenAPI + DTO + 前端；
+- [ ] 审计/通知走 `AuditService`/`NotificationPort`，协议从 `backend/app/services/ports.py` 导入；
+- [ ] 路由/DTO 已更新，`/openapi.json` 自动生成；未手工修改 `openapi.yaml`；
 - [ ] `node --test prototype/tests/*.cjs` 通过；
 - [ ] `pytest backend/tests` 通过（无测试时 CI 跳过）；
 - [ ] 至少 1 名 Reviewer 通过。
@@ -139,11 +141,12 @@ git push --force-with-lease origin feature/<your-branch>
 任务：实现认证、课程权限、资料入库流水线、审核/驳回/整份下架（DT-04）。
 约束：
 1) 单 JWT 24h，不建 refresh_tokens；密码 bcrypt；
-2) 上传后用 FastAPI BackgroundTasks 执行解析/分块/向量化；状态只暴露 uploaded/processing/process_failed/pending_review/rejected/published/offline；
+2) 上传后用 FastAPI BackgroundTasks 执行解析/分块/向量化；状态只暴露 uploaded/processing/process_failed/pending_review/rejected/published/offline；无真实 LLM_API_KEY 时使用 embedding.get_embedding_vector 的本地回退；
 3) 审核/驳回/下架以整份 documents 为粒度；下架同事务关闭 correcting 的 corrections、qa 恢复 answered、禁止 chunk.version+1；通知只调用 NotificationPort 空适配器，不写 notifications 表；
-4) SQLite 连接必须 WAL + busy_timeout=5000；发布/下架后调用 RetrievalService.invalidate_bm25(course_id)（可先留接口）；
-5) 不修改需求文档与 attachments，不提交 .db/chroma/.env。
-交付：backend/app/api/auth.py、courses.py、documents.py；services/auth_service.py、document_service.py；pytest 用例；更新 docs/api/openapi.yaml。
+4) SQLite 连接必须 WAL + busy_timeout=5000；发布/下架后调用 RetrievalIndexPort.invalidate_bm25(course_id)；
+5) 从 backend/app/services/ports.py 导入 RetrievalIndexPort/AuditPort/NotificationPort，禁止重定义；
+6) 不修改需求文档与 attachments，不提交 .db/chroma/.env。
+交付：backend/app/api/auth.py、courses.py、documents.py；services/auth_service.py、document_service.py；pytest 用例；路由/DTO 完成后由 FastAPI 生成 /openapi.json，禁止手工改 openapi.yaml。
 完成后运行 pytest（或说明 backend/tests 为空）并报告改动文件、测试结果、未完成项。
 ```
 
@@ -160,8 +163,9 @@ git push --force-with-lease origin feature/<your-branch>
 3) SSE 事件顺序 references→delta→done；异常 error；前置校验失败返回 4xx JSON，不建流；
 4) 配额原子更新 users.quota_date/quota_used；FAQ 命中不扣配额；拒答计入；
 5) 纠错采纳前检查 documents.status != offline；下架后拒绝并 closed；发布/下架/纠错后调用 invalidate_bm25(course_id)；
-6) 不修改需求文档与 attachments，不提交 .db/chroma/.env。
-交付：backend/app/api/search.py、qa.py、corrections.py；services/retrieval_service.py、qa_service.py、correction_service.py；integrations/chroma.py、bm25.py；pytest 用例；更新 OpenAPI。
+6) 从 backend/app/services/ports.py 导入 RetrievalIndexPort/AuditPort/NotificationPort，禁止重定义；
+7) 不修改需求文档与 attachments，不提交 .db/chroma/.env。
+交付：backend/app/api/search.py、qa.py、corrections.py；services/retrieval_service.py、qa_service.py、correction_service.py；integrations/chroma.py、bm25.py；pytest 用例；路由/DTO 完成后由 FastAPI 生成 /openapi.json，禁止手工改 openapi.yaml。
 完成后运行 pytest 并报告改动文件、测试结果、未完成项。
 ```
 
@@ -209,6 +213,6 @@ git push --force-with-lease origin feature/<your-branch>
 | 每天开始 | `git pull --ff-only origin main`；`git rebase main` | 各成员 |
 | 每天 17:30 | 自查 PR 清单、跑本地测试 | 各成员 |
 | 每天 18:00 | 提交/更新 PR，CI 通过后合并到 `main` | 各成员 + Reviewer |
-| 每周五 | 回顾冲突、更新 OpenAPI/DTO、整理下周任务 | 刘建修汇总 |
+| 每周五 | 回顾冲突、检查 `/openapi.json` 与 DTO、整理下周任务 | 刘建修汇总 |
 
 > 如果当天无法合并，必须在 PR 描述中写明阻塞点与下一步，不得把未通过 CI 的代码合入 `main`。

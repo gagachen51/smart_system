@@ -60,7 +60,6 @@ backend/app/core/security.py            # bcrypt、JWT 签发/校验、当前用
 backend/app/services/auth_service.py
 backend/app/services/course_service.py
 backend/app/services/document_service.py
-backend/app/services/ports.py           # RetrievalIndexPort / NotificationPort / AuditPort（仅 Protocol）
 backend/app/repositories/users.py
 backend/app/repositories/courses.py
 backend/app/repositories/documents.py
@@ -71,6 +70,10 @@ backend/tests/test_auth.py
 backend/tests/test_documents.py
 backend/tests/test_offline_dt04.py
 ```
+
+> **共享协议只导入、不重定义**：`backend/app/services/ports.py` 已在 `main` 冻结，直接 `from app.services.ports import RetrievalIndexPort, AuditPort, NotificationPort`；本任务不得在该文件中重新定义或修改签名。
+>
+> **Embedding 只调用、不重复实现**：`backend/app/integrations/embedding.py` 的 `get_embedding_vector()` 已在 `main` 提供；无真实 `LLM_API_KEY` 或仍是占位符时自动回退 64 维确定性本地向量，种子 `seed.py` 也使用同一函数（`force_local=True`）。
 
 **接口实现依赖**（由其他任务提供，不重复实现）：
 
@@ -297,8 +300,9 @@ Content-Type: application/json
    - `ST-05`：调用 Embedding（或 `RetrievalIndexPort`）→ `status=pending_review`、`processing_stage=null`；
    - `ST-03/ST-06`：异常 → `status=process_failed`、`failure_stage=parsing/embedding`、`error_message`。
 3. `retry`：仅 `process_failed`；按 `failure_stage` 从解析或向量化恢复；重试前清理该资料旧 `chunks` 与索引，避免重复。
-4. **启动超时恢复**：应用启动时扫描 `status=processing AND processing_started_at < now-10min`，置为 `process_failed`，`error_message='worker interrupted'`，教师可重试。
-5. **幂等**：同一 `doc_id` 行锁；非 `uploaded/process_failed` 的重复触发直接返回当前状态。
+4. **Embedding 本地回退**：调用 `backend/app/integrations/embedding.py` 的 `get_embedding_vector(text)`。当 `LLM_API_KEY` 未配置、为空或仍是 `.env.example` 占位符（如 `your_api_key_here`）时，自动返回 64 维确定性本地伪向量，与 `seed.py` 的 Chroma 维度一致；真实 Key 调用失败时也回退本地，保证 CI/本地单测不因外网或 Key 缺失卡死。
+5. **启动超时恢复**：应用启动时扫描 `status=processing AND processing_started_at < now-10min`，置为 `process_failed`，`error_message='worker interrupted'`，教师可重试。
+6. **幂等**：同一 `doc_id` 行锁；非 `uploaded/process_failed` 的重复触发直接返回当前状态。
 
 ### 5.3 语义分块
 
@@ -361,16 +365,18 @@ COMMIT
 3) 审核/驳回/下架以整份 documents 为粒度；下架同事务关闭 correcting 的 corrections、qa 恢复 answered、禁止 chunk.version+1；
 4) 通知只调用 NotificationPort 空适配器，不写 notifications 表；审计只调用 AuditService.write；
 5) SQLite 连接必须 WAL + busy_timeout=5000；发布/下架后调用 RetrievalIndexPort.invalidate_bm25(course_id)；
-6) 不修改需求文档、attachments/、prototype/；不提交 .db/chroma/.env/真实 Key；不开发 P2。
+6) 从 backend/app/services/ports.py 导入 RetrievalIndexPort/AuditPort/NotificationPort，禁止重定义同名协议；
+7) Embedding 调用 backend/app/integrations/embedding.py 的 get_embedding_vector；无真实 LLM_API_KEY 时自动本地回退；
+8) 不修改需求文档、attachments/、prototype/；不提交 .db/chroma/.env/真实 Key；不开发 P2。
 
 交付：
 - backend/app/api/auth.py、courses.py、admin_users.py、documents.py
 - backend/app/core/security.py
-- backend/app/services/auth_service.py、course_service.py、document_service.py、ports.py
+- backend/app/services/auth_service.py、course_service.py、document_service.py
 - backend/app/repositories/users.py、courses.py、documents.py、chunks.py
 - backend/app/integrations/parser.py、storage.py
 - backend/tests/test_auth.py、test_documents.py、test_offline_dt04.py
-- 更新 docs/api/openapi.yaml（若尚不存在，先创建 P0 子集）
+- 路由与 Pydantic DTO 完成后，由 FastAPI 自动生成 /openapi.json 契约；禁止手工修改 docs/api/openapi.yaml
 
 完成后：
 - 运行 python backend/scripts/seed.py
