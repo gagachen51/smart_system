@@ -35,6 +35,35 @@ h1 { margin: 0; font-size: clamp(1.55rem, 3vw, 2.25rem); }
 :focus-visible { outline: 3px solid #42886c; outline-offset: 3px; }
 .notice { border: 1px solid #b6cdbe; border-radius: 8px; padding: 10px 12px; background: #e7f1eb; }
 
+/* 阶段 4：视图导航、课程资料与检索问答 */
+.nav-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 18px; }
+.nav-tabs .nav-item { border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 999px; padding: 7px 14px; cursor: pointer; font: inherit; }
+.nav-tabs .nav-item:hover { border-color: var(--accent); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.toolbar label { display: grid; gap: 4px; font-weight: 600; }
+.toolbar select, .doc-upload input, .doc-upload select, .doc-upload textarea,
+.search-form input, .ask-form textarea, .doc-reason { box-sizing: border-box; min-width: 0; width: 100%; padding: 8px 10px; border: 1px solid #a6baae; border-radius: 8px; font: inherit; }
+.doc-upload, .search-form, .ask-form { display: grid; gap: 12px; margin-bottom: 18px; padding: 18px; }
+.form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.form-row label { display: grid; gap: 4px; font-weight: 600; flex: 1 1 200px; }
+.doc-list, .hit-list, .citation-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.doc-item { padding: 16px; }
+.doc-head, .hit-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.doc-head h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.doc-meta, .doc-reason-text, .hint, .score { color: var(--muted); }
+.doc-meta, .doc-reason-text { margin: 6px 0 0; }
+.hint { font-size: .9rem; margin: 0; }
+.doc-actions { display: grid; gap: 8px; margin-top: 10px; }
+.doc-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.doc-buttons .button { font-size: .88rem; }
+.hit, .citation { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.hit:last-child, .citation:last-child { border-bottom: 0; }
+.qa-answer { margin-top: 16px; padding: 18px; }
+.qa-answer.refused { border-color: #e0c9a6; background: #fbf3e7; }
+.qa-question { font-weight: 600; margin: 0 0 8px; }
+.qa-text { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.search-results { padding: 18px; }
+
 @media (max-width: 520px) {
   .workspace { padding-block: 24px; }
   .topbar-inner { min-height: 58px; }

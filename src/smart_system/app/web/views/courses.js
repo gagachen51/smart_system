@@ -5,6 +5,7 @@
 
   core.registerView('courses', {
     title: '课程列表',
+    navLabel: '课程列表',
     async render() {
       const data = await core.api('/courses');
       if (data.courses.length === 0) {
