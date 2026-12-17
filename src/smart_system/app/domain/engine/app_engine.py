@@ -1,0 +1,23 @@
+"""Composite application engine: stage-3 course listing + stage-4 use cases.
+
+既有 ``CourseEngine`` 不改动；这里以多重继承把它与阶段 4 的用例组合成同一个
+事务内可用的引擎对象。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .courses import CourseEngine
+from .documents import DocumentEngine
+from .management import ManagementEngine
+from .qa import QaEngine
+
+
+class AppEngine(CourseEngine, ManagementEngine, DocumentEngine, QaEngine):
+    """One engine instance bound to one transaction."""
+
+    def __init__(self, repository: Any, audit: Any = None, clock: Any = None) -> None:
+        self.repository = repository
+        self.audit = audit
+        self.clock = clock

@@ -9,8 +9,9 @@ from ...core.auth.service import create_account as create_kernel_account
 from ...core.runtime.container import AppContext as CoreAppContext
 from ...core.types import Actor, Clock
 from ..config import AppSettings
-from ..domain.engine.courses import CourseEngine
+from ..domain.engine.app_engine import AppEngine
 from ..domain.models import AccountProfile, Role
+from ..storage.content_repository import AppRepository
 from ..storage.migrations import MIGRATIONS
 from ..storage.repository import SqliteRepository
 
@@ -27,8 +28,8 @@ class AppContext(CoreAppContext):
         super().__init__(
             replace(settings, scheduler_enabled=False),
             migrations=MIGRATIONS,
-            repo_factory=SqliteRepository,
-            engine_factory=lambda repo, audit, settings, clock: CourseEngine(repo),
+            repo_factory=AppRepository,
+            engine_factory=lambda repo, audit, settings, clock: AppEngine(repo, audit, clock),
             actor_resolver=self._resolve_actor,
             on_account_created=self._on_account_created,
             clock=clock,
