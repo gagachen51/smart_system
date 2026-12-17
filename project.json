@@ -1,0 +1,20 @@
+{
+  "name": "smart-system",
+  "display_name": "Smart System",
+  "package": "smart_system",
+  "env_prefix": "SMART_SYSTEM",
+  "command": "smart-system",
+  "description": "Course learning knowledge and retrieval system.",
+  "version": "0.1.0",
+  "roles": [
+    "student",
+    "teacher",
+    "admin"
+  ],
+  "features": {
+    "auth": true,
+    "web": true,
+    "scheduler": false,
+    "reporting": false
+  }
+}

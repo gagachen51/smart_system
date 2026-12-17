@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smart-system"
+version = "0.1.0"
+description = "Course learning knowledge and retrieval system."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary - Template" }
+authors = [{ name = "Smart System" }]
+keywords = ["courses", "fastapi", "sqlite", "knowledge-retrieval"]
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "fastapi>=0.110,<1.0",
+    "uvicorn>=0.27,<1.0",
+    "pydantic>=2.6,<3.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4,<9.0",
+    "httpx>=0.27,<1.0",
+]
+
+[project.scripts]
+smart-system = "smart_system.app.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+smart_system = [
+    "core/web/*.css",
+    "core/web/*.js",
+    "app/web/*.html",
+    "app/web/*.css",
+    "app/web/*.js",
+    "app/web/views/*.js",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+python_files = ["test_*.py"]
+filterwarnings = ["error::DeprecationWarning:smart_system.*"]

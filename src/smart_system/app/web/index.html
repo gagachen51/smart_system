@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>课程知识检索</title>
+  <link rel="stylesheet" href="/static/core/base.css">
+  <link rel="stylesheet" href="/static/app/workspace.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">课程知识检索</a>
+      <div class="account" id="account" hidden>
+        <span id="account-id"></span>
+        <button type="button" class="button" id="logout">退出登录</button>
+      </div>
+    </div>
+  </header>
+  <main class="workspace">
+    <p id="loading" role="status">正在检查登录状态…</p>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <section class="card auth-panel" id="login-panel" aria-labelledby="login-title" hidden>
+      <h1 id="login-title">登录课程工作区</h1>
+      <form id="login-form">
+        <label>账号<input name="account" autocomplete="username" maxlength="64" required></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <button class="button primary" type="submit">登录</button>
+      </form>
+    </section>
+
+    <section class="card auth-panel" id="password-panel" aria-labelledby="password-title" hidden>
+      <h1 id="password-title">设置新密码</h1>
+      <p>首次登录需要修改初始密码。</p>
+      <form id="password-form">
+        <label>当前密码<input name="old_password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <label>新密码<input name="new_password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <button class="button primary" type="submit">保存新密码</button>
+      </form>
+    </section>
+
+    <section id="courses-panel" aria-labelledby="courses-title" hidden>
+      <div class="catalog-heading">
+        <h1 id="courses-title">课程列表</h1>
+        <button class="button" id="refresh" type="button">刷新</button>
+      </div>
+      <div id="view" aria-live="polite" aria-busy="false"></div>
+    </section>
+    <noscript>请启用 JavaScript 以使用课程工作区。</noscript>
+  </main>
+  <script src="/static/core/core.js"></script>
+  <script src="/static/app/views/courses.js"></script>
+  <script src="/static/app/boot.js"></script>
+</body>
+</html>
