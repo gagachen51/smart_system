@@ -1,4 +1,4 @@
-# Smart System · 课程知识检索
+# smart_system
 
 面向课程学习的智能问答与知识检索系统。当前版本交付阶段 0–3 的文档和运行骨架。学生可查看已选及公开课程，教师可查看所授课程，系统管理员可查看全部课程。
 
@@ -22,12 +22,9 @@ node --test tests/frontend.test.cjs
 python -X utf8 scripts/verify_release.py
 ```
 
-## 项目文档
+## 项目导航
 
-- [成员对接文档](docs/HANDOFF.md)
-- [项目启动单](PROJECT_KICKOFF.md)与[工作流](docs/WORKFLOW.md)
-- [需求规格](docs/SRS.md)、[需求验证](docs/REQ_VALIDATION.md)、[AI 使用记录](docs/AI_USAGE_VERIFICATION.md)
-- [系统设计](docs/SDD.md)、[API 契约](docs/API_CONTRACT.md)、[架构决策](docs/adr/ADR-001-stage3-foundation.md)
-- [测试计划](docs/TEST_PLAN.md)、[测试报告](docs/TEST_REPORT.md)、[部署与运维](docs/DEPLOY_AND_OPS.md)
-
-业务源码位于 `src/smart_system/app/`，通用内核位于 `src/smart_system/core/`。语料处理、检索和问答将在后续业务切片接入。
+- [成员对接](docs/HANDOFF.md)与[项目文档索引](docs/README.md)
+- `src/smart_system/` 包含业务应用和通用内核。
+- `scripts/` 包含启动、演示数据、备份和发布自检脚本。
+- `tests/` 包含后端和前端测试。

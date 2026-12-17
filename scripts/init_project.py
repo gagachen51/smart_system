@@ -61,15 +61,12 @@ def _ignore(_directory: str, names: list[str]) -> set[str]:
     return ignored
 
 
-def _replace_text(path: Path, replacements: list[tuple[str, str]]) -> None:
+def _replace_text(path: Path, pattern: re.Pattern[str], replacements: dict[str, str]) -> None:
     try:
         text = path.read_text(encoding="utf-8")
     except (UnicodeDecodeError, OSError):
         return
-    updated = text
-    for old, new in replacements:
-        if old and old != new:
-            updated = updated.replace(old, new)
+    updated = pattern.sub(lambda match: replacements[match.group()], text)
     if updated != text:
         path.write_text(updated, encoding="utf-8")
 
@@ -119,16 +116,21 @@ def generate(
     if source_pkg_dir != target_pkg_dir:
         source_pkg_dir.rename(target_pkg_dir)
 
-    replacements: list[tuple[str, str]] = [
-        (template_root.name, target.name),
-        (source_name, dist_name),
+    # Prefer the import name when project metadata uses the same spelling.
+    # The manifest and distribution name are written explicitly below.
+    replacements: dict[str, str] = {}
+    for old, new in (
+        (source_package, package),
         (source_command, command),
         (source_display, display_name),
-        (source_package, package),
+        (source_name, dist_name),
+        (template_root.name, target.name),
         (f'ENV_PREFIX = "{source_prefix}"', f'ENV_PREFIX = "{env_prefix}"'),
         (f'DEFAULT_ENV_PREFIX = "{source_prefix}"', f'DEFAULT_ENV_PREFIX = "{env_prefix}"'),
         (f"{source_prefix}_", f"{env_prefix}_"),
-    ]
+    ):
+        replacements.setdefault(old, new)
+    pattern = re.compile("|".join(re.escape(old) for old in sorted(replacements, key=len, reverse=True)))
 
     for path in target.rglob("*"):
         if not path.is_file():
@@ -137,7 +139,7 @@ def generate(
             continue
         if path.name in EXCLUDED_FILES or path.name.endswith(EXCLUDED_SUFFIXES):
             continue
-        _replace_text(path, replacements)
+        _replace_text(path, pattern, replacements)
 
     # Rewrite metadata explicitly so names are exact even if a source string
     # appeared in an unexpected context.

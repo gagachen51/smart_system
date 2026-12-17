@@ -6,6 +6,8 @@ Python 3.11+，推荐使用虚拟环境。PowerShell 可用 `py -3 -m venv .venv
 
 环境配置采用 `SMART_SYSTEM_` 前缀，以 `.env.example` 为索引。服务默认绑定 `127.0.0.1:8010`，数据库默认位于 `var/app.db`。也可用 `python run.py --db <path> <command>` 指定隔离数据库。
 
+快捷启动命令为 PowerShell 的 `.\scripts\start-web.ps1` 或 Bash 的 `./scripts/start-web.sh`。
+
 ## 演示课程
 
 PowerShell

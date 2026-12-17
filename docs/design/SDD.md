@@ -33,4 +33,4 @@ flowchart LR
 - API 同源部署；认证复用 HttpOnly 会话 Cookie、CSRF 和首登改密机制。认证失败、访问受限和输入错误使用内核的统一错误信封。
 - SQLite 使用 WAL、锁等待及 `BEGIN IMMEDIATE` 写事务。迁移按 `(component, version)` 记录，后续只追加版本。
 - 本阶段运行单进程，无后台作业或业务报表。生产认证、资料入库、检索和问答在接口冻结后接入应用端口。
-- [接口契约](API_CONTRACT.md)、[测试计划](TEST_PLAN.md)和 [ADR-001](adr/ADR-001-stage3-foundation.md)提供具体约束。部署命令见[技术文档](DEPLOY_AND_OPS.md)。
+- [接口契约](API_CONTRACT.md)、[测试计划](../verification/TEST_PLAN.md)和 [ADR-001](adr/ADR-001-stage3-foundation.md)提供具体约束。部署命令见[技术文档](../DEPLOY_AND_OPS.md)。

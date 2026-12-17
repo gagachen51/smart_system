@@ -3,13 +3,13 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "smart-system"
+name = "smart_system"
 version = "0.1.0"
 description = "Course learning knowledge and retrieval system."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Proprietary - Template" }
-authors = [{ name = "Smart System" }]
+authors = [{ name = "smart_system" }]
 keywords = ["courses", "fastapi", "sqlite", "knowledge-retrieval"]
 classifiers = [
     "Programming Language :: Python :: 3.11",

@@ -26,6 +26,6 @@ def create_app(settings=None, context: AppContext | None = None) -> FastAPI:
             ("/static/app", SMART_SYSTEM_WEB_DIR),
         ),
         index_file=SMART_SYSTEM_WEB_DIR / "index.html",
-        title="Smart System",
+        title="smart_system",
         description="Authenticated course catalog for the course knowledge system.",
     )

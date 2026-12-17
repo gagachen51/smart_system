@@ -1,6 +1,6 @@
 {
-  "name": "smart-system",
-  "display_name": "Smart System",
+  "name": "smart_system",
+  "display_name": "smart_system",
   "package": "smart_system",
   "env_prefix": "SMART_SYSTEM",
   "command": "smart-system",

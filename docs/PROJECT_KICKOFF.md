@@ -1,4 +1,4 @@
-# 面向课程学习的智能问答与知识检索系统启动单
+# smart_system 项目启动单
 
 > 阶段 0 · 已确认执行方向 · 2026-12-17
 
@@ -23,10 +23,10 @@
 |---|---|
 | 范围 | 本次交付阶段 0–3、课程列表切片及成员对接文档。 |
 | 技术 | Python 3.11+、FastAPI、SQLite、内核 Cookie 会话、经典脚本、本机单进程。 |
-| 标识 | 命令和发行名 `smart-system`，包 `smart_system`，环境前缀 `SMART_SYSTEM`，角色 `student`、`teacher`、`admin`。 |
+| 标识 | 项目和 Python 包 `smart_system`，命令 `smart-system`，环境前缀 `SMART_SYSTEM`，角色 `student`、`teacher`、`admin`。 |
 | 功能 | `auth` 和 `web` 开启，`scheduler` 和 `reporting` 关闭。 |
 
-用户于 2026-12-17 授权按代理方案执行阶段 0–3 并直接覆盖目标仓库。阶段 1 严格采用已复核的课程访问规则，阶段 2 的工程取舍单独记录。后续业务尚待确认的问题列在 [SRS](docs/SRS.md)。
+用户于 2026-12-17 授权按代理方案执行阶段 0–3 并直接覆盖目标仓库。阶段 1 严格采用已复核的课程访问规则，阶段 2 的工程取舍单独记录。后续业务尚待确认的问题列在 [SRS](requirements/SRS.md)。
 
 ## 阶段记录
 

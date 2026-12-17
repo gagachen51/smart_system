@@ -2,7 +2,7 @@
 
 ## 接手入口
 
-从 `main` 建功能分支。按 [README](../README.md) 启动本地服务，再用演示数据验证课程页和管理员首登改密。查阅 [SRS](SRS.md) 的已定业务规则、[API 契约](API_CONTRACT.md)和[测试报告](TEST_REPORT.md)。
+从 `main` 建功能分支。按 [README](../README.md) 启动本地服务，再用演示数据验证课程页和管理员首登改密。查阅 [SRS](requirements/SRS.md) 的已定业务规则、[API 契约](design/API_CONTRACT.md)和[测试报告](verification/TEST_REPORT.md)。
 
 | 接入点 | 路径 | 责任 |
 |---|---|---|
@@ -20,4 +20,4 @@
 3. **检索和问答**。在已校验的课程范围内对接资料索引及模型端口。实现前先确认可引用资料状态、结果上限、拒答阈值与测试语料。课程访问的正反例见 `tests/test_courses_api.py`。
 4. **前端和验证**。从课程页接入资料及问答视图，复用 Cookie 会话与 CSRF。添加用例后同步更新 SRS、API 契约和测试计划。共享迁移、角色键和响应结构的变更由成员先协调再合并。
 
-以 [`BR-11`](SRS.md#决策表与生命周期) 的可见性矩阵为课程访问基线。账户缺少角色档案时，课程服务拒绝访问；认证会话有效仅表示身份已验证。历史需求、原型和旧接口可以从[旧仓库提交](https://github.com/gagachen51/smart_system/tree/b35699f58959a2e9e9a7b72ab5b087f1095f738d)查阅。新基线使用 `/api` 和 Cookie 会话，旧客户端需要按现行契约适配。
+以 [`BR-11`](requirements/SRS.md#决策表与生命周期) 的可见性矩阵为课程访问基线。账户缺少角色档案时，课程服务拒绝访问；认证会话有效仅表示身份已验证。新基线使用 `/api` 和 Cookie 会话，旧客户端需要按现行契约适配。 [历史需求、原型和旧接口](https://github.com/gagachen51/smart_system/tree/b35699f58959a2e9e9a7b72ab5b087f1095f738d)

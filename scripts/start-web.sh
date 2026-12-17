@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$PROJECT_ROOT"
 
 SELECTED=""
 SELECTED_LABEL=""
@@ -53,7 +53,7 @@ fi
 
 echo "Using Python (${SELECTED_LABEL}): ${SELECTED}"
 if [[ $# -gt 0 ]]; then
-  exec "$SELECTED" "$SCRIPT_DIR/run.py" serve "$@"
+  exec "$SELECTED" "$PROJECT_ROOT/run.py" serve "$@"
 else
-  exec "$SELECTED" "$SCRIPT_DIR/run.py" serve --port "${PORT:-8010}"
+  exec "$SELECTED" "$PROJECT_ROOT/run.py" serve --port "${PORT:-8010}"
 fi
