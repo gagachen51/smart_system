@@ -7,7 +7,9 @@ const vm = require('node:vm');
 const ROOT = path.resolve(__dirname, '..', '..');
 const FILES = [
   'src/smart_system/core/web/core.js',
-  'src/smart_system/app/web/views/courses.js'
+  'src/smart_system/app/web/views/courses.js',
+  'src/smart_system/app/web/views/documents.js',
+  'src/smart_system/app/web/views/qa.js'
 ];
 
 function harness() {
