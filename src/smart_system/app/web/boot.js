@@ -46,14 +46,13 @@
     }
 
     async function loadCourses() {
-      const user = core.state.user;
       refresh.disabled = true;
       view.setAttribute('aria-busy', 'true');
       try {
-        const html = await core.renderView('courses');
-        if (core.state.user === user) view.innerHTML = html;
+        await core.refresh();
+        showNotice('');
       } catch (error) {
-        if (core.state.user === user) showNotice(message(error));
+        showNotice(message(error));
       } finally {
         refresh.disabled = false;
         view.setAttribute('aria-busy', 'false');
@@ -67,7 +66,7 @@
         showPanel('password');
       } else {
         showPanel('courses');
-        await loadCourses();
+        await core.start({ home: 'courses' });
       }
     }
 
