@@ -9,10 +9,10 @@
 | 当前主责 | 刘建修 |
 | 仓库 | `https://github.com/gagachen51/smart_system.git` |
 | 开发基线 | `main`（`4e533fa` + Phase 0 冻结提交）；`docs/ADR-001-baseline-alignment.md` |
-| 关联需求/规则 | `FR-04`、`FR-06`、`PR-04`、`PR-05`、`BR-03`、`BR-14`、`BR-15`、`BR-16`、`BR-18`、`NFR-02`、`NFR-04` |
+| 关联需求/规则 | `FR-04`、`FR-06`、`PR-04`、`PR-05`、`BR-22`、`BR-23`、`NFR-02`、`NFR-04` |
 | 本期解决的体检问题 | `P0-6` 看板/参数/运维交付；`P2-1` seed 账号计数歧义；`P1-3` `FaqReadPort` 实现；`P0-1` 旧分支重切后的任务落地 |
 
-**模块目标**：在冻结共享契约上完成平台支撑闭环：修复 `scripts/seed_demo.py` 幂等计数歧义；在 `faqs.py` 实现 FAQ 维护 CRUD 与 `FaqReadPort`（关键词全匹配优先）；在 `platform_ops.py` 实现未命中清单处置（复用 `qa_records`）、运营看板严格 5 项核心指标、管理员 `system_params` 白名单读写与 BR-14 生效口径；补齐只读 `scripts/evaluate.py`、`Dockerfile`、`docker-compose.yml`、`.dockerignore`；审计写入全部复用 `core/audit.py` 的 `AuditWriter`。
+**模块目标**：在冻结共享契约上完成平台支撑闭环：修复 `scripts/seed_demo.py` 幂等计数歧义；在 `faqs.py` 实现 FAQ 维护 CRUD 与 `FaqReadPort`（关键词全匹配优先）；在 `platform_ops.py` 实现未命中清单处置（复用 `qa_records`）、运营看板严格 5 项核心指标、管理员 `system_params` 白名单读写与 BR-22 生效口径；补齐只读 `scripts/evaluate.py`、`Dockerfile`、`docker-compose.yml`、`.dockerignore`；审计写入全部复用 `core/audit.py` 的 `AuditWriter`。
 
 ## 2. 独占可改文件清单（Writable）
 
@@ -28,7 +28,7 @@
 | `docker-compose.yml` | 新增 | 一键启动应用与持久化卷 |
 | `.dockerignore` | 新增 | 排除 `.git`、`var/`、`data/`、`.env`、缓存等 |
 | `tests/test_task04_faqs.py` | 新增 | FAQ CRUD、权限、`FaqReadPort` 关键词全匹配优先 |
-| `tests/test_task04_dashboard_params.py` | 新增 | 未命中处置、看板严格 5 项、参数白名单校验与 BR-14 |
+| `tests/test_task04_dashboard_params.py` | 新增 | 未命中处置、看板严格 5 项、参数白名单校验与 BR-22 |
 | `tests/test_task04_seed_eval.py` | 新增 | seed 第二次 `DEMO_ACCOUNTS_CREATED=0`、evaluate 只读、Docker 文件存在 |
 | `tests/test_seed_demo.py` | 修改（仅必要处） | 兼容既有断言；可增加第二次 `DEMO_ACCOUNTS_CREATED=0` 断言 |
 
@@ -64,6 +64,8 @@
 - 审计只允许通过 `core/audit.py` 的 `AuditWriter`（引擎内 `self.audit.write(...)`）；禁止任何模块直接 `INSERT INTO audit_logs`。
 
 ## 4. 已冻结的跨模块契约与调用方式
+
+> **规则编号收口（详见 ADR §3）**：管理员参数生效口径统一使用 `BR-22`（原旧 `BR-14`，现行 SRS v0.2 的 `BR-14` 专用于资料上传校验）；配额相关口径使用 `BR-23`（原旧 `BR-03`）。`BR-18` 仅用于驳回/下架原因，`DT-04` 用于下架/纠错并发。
 
 ### 4.1 端口签名（`src/smart_system/app/domain/ports.py`）
 
@@ -146,7 +148,7 @@ DEMO_PASSWORD=Passw0rd!
 
 - `GET /api/courses/{course_id}/faqs`
   - 可访问课程的用户可读；管理员/本课程教师返回全部 FAQ，其他用户只返回 `enabled=1` 的 FAQ。
-  - 响应：`{"ok":true,"data":{"faqs":[{"id":1,"course_id":1,"question":"作业提交格式是什么？","answer":"以 PDF 提交……","keywords":["作业","格式"],"enabled":true,"created_by":"t1","updated_at":"2026-12-22 12:00:00"}]},"message":"OK"}`（`keywords` 由 `keywords_json` 解析为数组）。
+  - 响应：`{"ok":true,"data":{"faqs":[{"id":1,"course_id":1,"question":"作业提交格式是什么？","answer":"以课程平台要求格式提交……","keywords":["作业","格式"],"enabled":true,"created_by":"t1","updated_at":"2026-12-22 12:00:00"}]},"message":"OK"}`（`keywords` 由 `keywords_json` 解析为数组）。
 - `POST /api/courses/{course_id}/faqs`
   - 请求：`{"question":"...","answer":"...","keywords":["作业","格式"],"enabled":true}`；`question`/`answer` 1~2000 字，`keywords` 0~20 项且每项 1~64 字；`enabled` 默认 `true`。
   - 成功 `201`，返回 FAQ 对象（含 `id`）；审计 `faq.create`。
@@ -205,7 +207,7 @@ DEMO_PASSWORD=Passw0rd!
   - `unanswered_hotwords`：最近 7 天该课程 `refused=1` 的问题文本去除标点/停用词后，中文二元切分/英文单词统计 Top 5，返回 `[{"word": "...", "count": n}]`；无数据返回 `[]`。
 - 聚合实现放在 `platform_repository.py`，只读查询，不写数据库、不写审计。
 
-### 5.5 管理员参数接口（`BR-14`）
+### 5.5 管理员参数接口（`BR-22`）
 
 - `GET /api/admin/params`（仅系统管理员，`require_admin`，否则 `403` 规则 `PR-04`）
   - 从 `system_params` 读取白名单内 10 个 code，按固定顺序返回：
@@ -213,9 +215,9 @@ DEMO_PASSWORD=Passw0rd!
   - 若表内缺少某个白名单 code，使用 `rules.PARAM_DEFAULTS` 补齐显示（不自动写表）。
 - `PUT /api/admin/params/{code}`（仅管理员）
   - 请求体：`{"value": 0.55}`（JSON number 或 string 均可，统一转字符串存储）。
-  - `code` 不在白名单 → `404 NOT_FOUND`；类型/范围不符合表 4.4 → `422 VALIDATION_ERROR` 且 `code="PARAM_INVALID"`、`rule="BR-14"`；`chunk_min > chunk_size` 或 `chunk_overlap > chunk_size // 2` 需拒绝 `422 PARAM_INVALID`。
+  - `code` 不在白名单 → `404 NOT_FOUND`；类型/范围不符合表 4.4 → `422 VALIDATION_ERROR` 且 `code="PARAM_INVALID"`、`rule="BR-22"`；`chunk_min > chunk_size` 或 `chunk_overlap > chunk_size // 2` 需拒绝 `422 PARAM_INVALID`。
   - 成功后 `UPDATE system_params SET value=?, updated_at=?, updated_by=? WHERE code=?`（不存在则 INSERT），写审计 `params.update`（before/after），返回更新后的参数对象。
-  - **BR-14 生效口径**：仅更新参数表，不回溯修改已有 `qa_records`、`chunks`、`documents`；新请求/新语料在请求开始时读取新值。测试需验证更新后历史记录/切片保持不变。
+  - **BR-22 生效口径**：仅更新参数表，不回溯修改已有 `qa_records`、`chunks`、`documents`；新请求/新语料在请求开始时读取新值。测试需验证更新后历史记录/切片保持不变。
 
 ### 5.6 运维交付脚本与容器
 
@@ -255,7 +257,7 @@ DEMO_PASSWORD=Passw0rd!
 
 要求：
 - 只允许修改任务书第 2 节 Writable 清单中的文件；禁止修改 Phase 0 冻结文件、其他任务文件、只读归档文档与 prototype/。
-- 实现：seed 幂等计数（DEMO_ACCOUNTS_CREATED）；FAQ CRUD + FaqReadPort（关键词全匹配优先）；未命中清单处置（复用 qa_records）；dashboard 严格 5 项核心指标（禁止任何 P2 指标）；管理员 system_params 白名单读写与 BR-14 生效口径；scripts/evaluate.py 只读评估；Dockerfile、docker-compose.yml、.dockerignore。
+- 实现：seed 幂等计数（DEMO_ACCOUNTS_CREATED）；FAQ CRUD + FaqReadPort（关键词全匹配优先）；未命中清单处置（复用 qa_records）；dashboard 严格 5 项核心指标（禁止任何 P2 指标）；管理员 system_params 白名单读写与 BR-22 生效口径；scripts/evaluate.py 只读评估；Dockerfile、docker-compose.yml、.dockerignore。
 - 审计只能经 core/audit.py 的 AuditWriter；不得创建/写 notifications/feedbacks；不得实现任何 P2 功能；不得提交 .db/.env/真实 Key。
 - 新增测试使用 tests/test_task04_*.py；仅必要时最小修改 tests/test_seed_demo.py。
 - 完成后运行：
@@ -316,7 +318,7 @@ git push -u origin feature/platform-ops
 - FAQ CRUD + FaqReadPort（关键词全匹配优先）
 - 未命中清单处置复用 qa_records
 - 看板严格 5 项核心指标（无 P2 指标）
-- 管理员 system_params 白名单读写与 BR-14 生效口径
+- 管理员 system_params 白名单读写与 BR-22 生效口径
 - evaluate.py 只读评估、Dockerfile/docker-compose/.dockerignore
 
 ## 测试证据

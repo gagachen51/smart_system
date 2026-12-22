@@ -44,6 +44,12 @@ def test_init_project_generates_importable_runnable_package(tmp_path):
     assert (target / "src" / "demo_app" / "core" / "config.py").is_file()
     assert not (target / "src" / SOURCE_META["package"]).exists()
     assert (target / "docs" / "WORKFLOW.md").is_file()
+    # Read-only archives must not be copied into generated projects.
+    assert not (target / "attachments").exists()
+    assert not (target / "prototype").exists()
+    assert not (target / "需求规格说明书.md").exists()
+    assert not (target / "A-需求分析质量验证报告.md").exists()
+    assert not (target / "B-AI智能体使用验证报告.md").exists()
 
     meta = json.loads((target / "project.json").read_text(encoding="utf-8"))
     assert meta["package"] == "demo_app"

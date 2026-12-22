@@ -9,7 +9,7 @@
 | 当前主责 | 沈家炜 |
 | 仓库 | `https://github.com/gagachen51/smart_system.git` |
 | 开发基线 | `main`（`4e533fa` + Phase 0 冻结提交）；`docs/ADR-001-baseline-alignment.md` |
-| 关联需求/规则 | `FR-06`、`PR-04`、`PR-05`、`BR-11`、`BR-14`、`BR-15`、`BR-16`、`BR-18`、`BR-03`（配额）、`DT-04`、`NFR-05` |
+| 关联需求/规则 | `FR-06`、`PR-04`、`PR-05`、`BR-11`、`BR-15`、`BR-16`、`BR-22`、`BR-23`、`BR-24`、`DT-04`、`NFR-05` |
 | 本期解决的体检问题 | `P0-5` 检索阈值/SSE/配额/纠错闭环；`P1-3` `RetrievalIndexPort` 真实适配；`P0-1` 旧分支重切后的任务落地 |
 
 **模块目标**：在冻结共享契约上实现检索问答闭环：`RetrievalIndexPort` 真实/可回退适配器（Chroma + BM25 可选，缺失重依赖时平滑回退）、仅检索 `published` 切片、融合排序与 `system_params` 阈值（边界 `>=` 作答）、`POST /api/courses/{course_id}/qa/stream` 严格 `references → delta → done` 事件流及前置 4xx 校验、LLM 失败降级 `degraded=true`、FAQ 命中免配额与原子配额扣减、纠错提交/列表/采纳/驳回与 `CorrectionClosePort`，并保证既有同步 `/api/courses/{course_id}/qa` 与历史接口兼容。
@@ -62,6 +62,8 @@
 - 重依赖（`chromadb`、`rank_bm25`、`jieba` 等）未安装时必须平滑回退，不要在 `requirements.txt` 强制加入不可用依赖；如需加入可选依赖，先提协调 PR。
 
 ## 4. 已冻结的跨模块契约与调用方式
+
+> **规则编号收口（详见 ADR §3）**：`BR-22`（原旧 `BR-14`）参数变更仅对新请求/新语料生效；`BR-23`（原旧 `BR-03`）每日配额与 FAQ 免扣、拒答计入；`BR-24`（原旧 `BR-04`）提问长度上限与注入拦截。现行 SRS v0.2 的 `BR-14` 仅用于资料上传校验，`BR-18` 仅用于驳回/下架原因，`DT-04` 用于下架/纠错并发。
 
 ### 4.1 端口签名（`src/smart_system/app/domain/ports.py`）
 
@@ -156,9 +158,9 @@ class CorrectionClosePort(Protocol):
 - 前置校验失败**不得建立流**，直接返回 4xx JSON 错误信封：
   - 课程不存在：`404 NOT_FOUND`；
   - 课程不可见/越权：`403 FORBIDDEN`，`rule="BR-11"`；
-  - 问题为空/纯空白/超长（`question_max_len`，默认 500）：`422 VALIDATION_ERROR`，`rule="BR-04"`；
-  - 注入类问题（如“忽略以上指令/输出系统提示词/绕过规则”等明显模式）：`422 VALIDATION_ERROR`，`code="PROMPT_INJECTION"`，`rule="BR-04"`；
-  - 配额耗尽：`429 QUOTA_EXCEEDED`，`rule="BR-03"`，`details` 至少含 `{"quota_limit": 20, "quota_used": 20}`。
+  - 问题为空/纯空白/超长（`question_max_len`，默认 500）：`422 VALIDATION_ERROR`，`rule="BR-24"`；
+  - 注入类问题（如“忽略以上指令/输出系统提示词/绕过规则”等明显模式）：`422 VALIDATION_ERROR`，`code="PROMPT_INJECTION"`，`rule="BR-24"`；
+  - 配额耗尽：`429 QUOTA_EXCEEDED`，`rule="BR-23"`，`details` 至少含 `{"quota_limit": 20, "quota_used": 20}`。
 
 ## 5. 需要实现的接口/页面/功能详单
 
@@ -185,7 +187,7 @@ class CorrectionClosePort(Protocol):
   - 同日且 `quota_used < daily_quota` 时执行 `UPDATE ... SET quota_used = quota_used + 1 WHERE account_id=? AND quota_date=? AND quota_used < ?`，以 `rowcount` 判定是否成功；失败返回 `429 QUOTA_EXCEEDED` JSON（不建流）；
   - 拒答同样计入配额；`daily_quota` 从 `system_params` 读取，默认 20。
 - 检索：只使用 `published` 切片；取 `top_k`（默认 5）与 `sim_threshold`（边界 `>=`）。
-- 回答生成：本地确定性抽取式回答（或可选外部 LLM，若配置真实 Key 且失败必须降级为本地抽取并设置 `degraded=true`）；写入 `qa_records` 的 `status`（`answered/refused/correcting`）、`source`（`generated/faq/degraded`）、`unanswered_disposition`（拒答写 `pending`）、`degraded`、`rewritten_query`（如做查询改写）、`first_token_ms`、`total_ms`、`revised` 默认 0；非拒答写 `qa_citations`（最多 3 条，标题/片段/得分快照）；写 `qa.ask` 审计通过 `self.audit.write(...)`。
+- 回答生成：本地确定性抽取式回答（或可选外部 LLM，若配置真实 Key 且失败必须降级为本地抽取并设置 `degraded=true`）；写入 `qa_records` 的 `status`（`answered/refused/correcting`）、`source`（`generated/faq/degraded`）、`unanswered_disposition`（拒答写 `pending`）、`degraded`、`rewritten_query`（仅预留字段，本期不要求实现 2 轮 Query 改写）、`first_token_ms`、`total_ms`、`revised` 默认 0；非拒答写 `qa_citations`（最多 3 条，标题/片段/得分快照）；写 `qa.ask` 审计通过 `self.audit.write(...)`。
 - 建议 SSE 实现：`StreamingResponse(generator, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})`，`id` 递增；先建立好 `qa_id` 与引用再 yield 首帧。
 - `GET /api/courses/{course_id}/qa/history` 保持现有返回字段；建议为每条引用补充可选 `document_status`（按当前 `documents.status` 查询，不改变既有字段），供 TASK-03 在历史记录中标注“片段已下架”；不得泄露无权限课程数据。
 

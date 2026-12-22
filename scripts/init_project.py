@@ -31,8 +31,15 @@ EXCLUDED_DIRS = {
     "node_modules",
     ".idea",
     ".vscode",
+    "attachments",
+    "prototype",
 }
-EXCLUDED_FILES = {"initial_admin_credentials.txt"}
+EXCLUDED_FILES = {
+    "initial_admin_credentials.txt",
+    "需求规格说明书.md",
+    "A-需求分析质量验证报告.md",
+    "B-AI智能体使用验证报告.md",
+}
 EXCLUDED_SUFFIXES = (".pyc", ".pyo", ".db", ".db-wal", ".db-shm", ".log")
 
 

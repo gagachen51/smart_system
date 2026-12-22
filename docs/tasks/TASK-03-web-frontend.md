@@ -9,7 +9,7 @@
 | 当前主责 | 陈高阳 |
 | 仓库 | `https://github.com/gagachen51/smart_system.git` |
 | 开发基线 | `main`（`4e533fa` + Phase 0 冻结提交）；`docs/ADR-001-baseline-alignment.md` |
-| 关联需求/规则 | `FR-06`、`NFR-04`（原生经典脚本、无构建）、`BR-11`、`BR-18`、`ST-02`、`DT-04` |
+| 关联需求/规则 | `FR-06`、`NFR-04`（原生经典脚本、无构建）、`BR-11`、`BR-18`、`BR-23`、`BR-24`、`ST-02`、`DT-04` |
 | 本期解决的体检问题 | `P0-5` 前端 SSE/参考来源顺序；`P1-4` 前端错误信封覆盖；`P2-2` 导航监听重复绑定；`P2-4` 资料管理 UX；`P0-1` 旧分支重切后的任务落地 |
 
 **模块目标**：在保留 `main` 现有经典脚本架构（`SEApp` 全局命名空间，无打包工具）和同源 Cookie/CSRF 会话的前提下，修复 `core.start()` 重复绑定导航监听、`documents.js` 原因输入框错位与校验缺失；为 `qa.js` 与新 `sse.js` 实现 `fetch() + ReadableStream` 解析 POST SSE，严格先渲染参考来源卡片再逐字追加正文，支持 `?mock=1` 演示与非流式回退，统一处理 `401/403/409/422/429` 错误信封、配额/耗时/降级/拒答展示与历史引用“片段已下架”标注。**严禁修改任何后端 Python 文件与 `prototype/`。**
@@ -66,6 +66,8 @@
 
 ## 4. 已冻结的跨模块契约与调用方式
 
+> **规则编号收口（详见 ADR §3）**：前端错误提示中的 `rule="BR-23"`（原旧 `BR-03`）表示配额耗尽、`rule="BR-24"`（原旧 `BR-04`）表示提问长度/注入拦截；`BR-18` 仅表示驳回/下架原因必填，`DT-04` 表示下架/纠错并发。
+
 ### 4.1 页面与请求约定
 - 页面由 FastAPI 同源提供：`GET /` 返回 `src/smart_system/app/web/index.html`；静态资源 `/static/core/*`、`/static/app/*`。
 - 所有请求使用同源 Cookie（`credentials: 'same-origin'`）；写请求必须带 `X-CSRF-Token` 请求头（值取 `core.state.csrf` 或 Cookie `app_csrf`）；`POST /api/auth/login` 免 CSRF。
@@ -99,7 +101,7 @@ data: {"qa_id":123,"status":"answered","refused":false,"degraded":false,"quota_l
 - 帧内异常：`event: error`，data `{"code":"LLM_ERROR","message":"..."}`。
 - 降级：`references.degraded=true` 或 `done.degraded=true`，`done.status="degraded"`，前端展示“生成服务降级，仅原文片段”。
 - 拒答：`references.citations=[]`，`done.status="refused"`、`done.refused=true`。
-- 前置校验失败（未建流）：`401 UNAUTHENTICATED`、`403 FORBIDDEN`（`rule="BR-11"`）、`422 VALIDATION_ERROR`（`code="PROMPT_INJECTION"` 或 `rule="BR-04"`）、`429 QUOTA_EXCEEDED`（`rule="BR-03"`），均为 JSON 错误信封；前端不得把它当作 SSE 流解析。
+- 前置校验失败（未建流）：`401 UNAUTHENTICATED`、`403 FORBIDDEN`（`rule="BR-11"`）、`422 VALIDATION_ERROR`（`code="PROMPT_INJECTION"` 或 `rule="BR-24"`）、`429 QUOTA_EXCEEDED`（`rule="BR-23"`），均为 JSON 错误信封；前端不得把它当作 SSE 流解析。
 
 ### 4.3 错误码/状态前端提示映射
 
