@@ -281,8 +281,10 @@ class _ContentRepository:
     ) -> int:
         cursor = self.connection.execute(
             """
-            INSERT INTO qa_records (course_id, account_id, question, answer, refused, score, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO qa_records (
+                course_id, account_id, question, answer, refused, score, created_at, status
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 course_id,
@@ -292,6 +294,7 @@ class _ContentRepository:
                 1 if refused else 0,
                 float(score),
                 fmt_ts(created_at),
+                "refused" if refused else "answered",
             ),
         )
         return int(cursor.lastrowid)

@@ -36,6 +36,36 @@ ROSTER_MAX_ENTRIES = 200
 REFUSAL_MESSAGE = "未在当前课程已发布资料中找到足够依据，请更换关键词或联系任课教师。"
 SNIPPET_CHARS = 120
 
+# ---------------------------------------------------------------------------
+# Phase 0 参数口径（system_params 白名单，与 app/storage/migrations.py app v3 一致）
+# 读取口径：优先读取 system_params 当前值，并按“发起请求时快照”使用；缺失/非法时
+# 回退本文件常量。修改参数只影响之后的新请求/新语料，不回溯已有问答记录。
+# 默认 sim_threshold 必须保持 REFUSAL_THRESHOLD(0.34)，避免破坏现有 59 条测试。
+# ---------------------------------------------------------------------------
+PARAM_SIM_THRESHOLD = "sim_threshold"
+PARAM_TOP_K = "top_k"
+PARAM_DAILY_QUOTA = "daily_quota"
+PARAM_QUESTION_MAX_LEN = "question_max_len"
+PARAM_HYBRID_VECTOR_WEIGHT = "hybrid_vector_weight"
+PARAM_HYBRID_BM25_WEIGHT = "hybrid_bm25_weight"
+PARAM_CORRECTION_WINDOW_DAYS = "correction_window_days"
+PARAM_CHUNK_SIZE = "chunk_size"
+PARAM_CHUNK_MIN = "chunk_min"
+PARAM_CHUNK_OVERLAP = "chunk_overlap"
+
+PARAM_DEFAULTS: dict[str, str] = {
+    PARAM_SIM_THRESHOLD: str(REFUSAL_THRESHOLD),
+    PARAM_TOP_K: str(TOP_K_DEFAULT),
+    PARAM_DAILY_QUOTA: "20",
+    PARAM_QUESTION_MAX_LEN: str(MAX_QUESTION_CHARS),
+    PARAM_HYBRID_VECTOR_WEIGHT: "0.6",
+    PARAM_HYBRID_BM25_WEIGHT: "0.4",
+    PARAM_CORRECTION_WINDOW_DAYS: "7",
+    PARAM_CHUNK_SIZE: str(CHUNK_CHARS),
+    PARAM_CHUNK_MIN: "50",
+    PARAM_CHUNK_OVERLAP: "50",
+}
+
 
 def can_manage_course(role: Role, is_course_teacher: bool) -> bool:
     """PR-04/PR-05: administrators manage every course; teachers only their own."""

@@ -11,9 +11,21 @@ from ...core.types import Actor, Clock
 from ..config import AppSettings
 from ..domain.engine.app_engine import AppEngine
 from ..domain.models import AccountProfile, Role
+from ..domain.ports import (
+    AuditPort,
+    CorrectionClosePort,
+    FaqReadPort,
+    NotificationPort,
+    NullCorrectionCloseAdapter,
+    NullFaqReadAdapter,
+    NullNotificationAdapter,
+    NullRetrievalIndexAdapter,
+    RetrievalIndexPort,
+)
 from ..storage.content_repository import AppRepository
 from ..storage.migrations import MIGRATIONS
 from ..storage.repository import SqliteRepository
+from .startup import recover_interrupted_documents
 
 
 def load_settings(db_override: str | None = None) -> AppSettings:
@@ -25,15 +37,38 @@ def load_settings(db_override: str | None = None) -> AppSettings:
 
 class AppContext(CoreAppContext):
     def __init__(self, settings: AppSettings, *, clock: Clock | None = None) -> None:
+        # Phase 0 frozen slots（各分支合入时只替换自己负责的属性赋值，不改其它行）：
+        # - retrieval_index: TASK-02 合入真实 Chroma/BM25 适配器
+        # - notifications:   P0 保持 NullNotificationAdapter（只写日志，不写数据库表）
+        # - faq_reader:      TASK-04 合入 FAQ 仓储适配器
+        # - correction_closer: TASK-02 合入纠错关闭适配器
+        # - audit:           由 core.audit.AuditWriter 实现 AuditPort，已统一注入 engine.audit
+        self.retrieval_index: RetrievalIndexPort = NullRetrievalIndexAdapter()
+        self.notifications: NotificationPort = NullNotificationAdapter()
+        self.faq_reader: FaqReadPort = NullFaqReadAdapter()
+        self.correction_closer: CorrectionClosePort = NullCorrectionCloseAdapter()
         super().__init__(
             replace(settings, scheduler_enabled=False),
             migrations=MIGRATIONS,
             repo_factory=AppRepository,
-            engine_factory=lambda repo, audit, settings, clock: AppEngine(repo, audit, clock),
+            engine_factory=self._build_engine,
             actor_resolver=self._resolve_actor,
             on_account_created=self._on_account_created,
             clock=clock,
         )
+
+    def initialize(self) -> list[tuple[str, int]]:
+        applied = super().initialize()
+        recover_interrupted_documents(self)
+        return applied
+
+    def _build_engine(self, repo, audit: AuditPort, settings, clock) -> AppEngine:
+        engine = AppEngine(repo, audit, clock)
+        engine.retrieval_index = self.retrieval_index
+        engine.notifications = self.notifications
+        engine.faq_reader = self.faq_reader
+        engine.correction_closer = self.correction_closer
+        return engine
 
     def _resolve_actor(self, account: Account) -> Actor:
         with self.db.read() as connection:

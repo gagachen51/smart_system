@@ -110,6 +110,19 @@ def _env_bool(prefix: str, name: str, default: bool) -> bool:
     raise ConfigError(f"{prefix}_{name} must be a boolean, got {raw!r}")
 
 
+def _env_csv(prefix: str, name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    raw = os.getenv(f"{prefix}_{name}")
+    if raw is None or not raw.strip():
+        return default
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
+DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
+    "http://127.0.0.1:8080",
+    "http://localhost:8080",
+)
+
+
 @dataclass(frozen=True, slots=True)
 class BaseSettings:
     """Generic runtime settings.  Business settings belong in a subclass."""
@@ -129,6 +142,7 @@ class BaseSettings:
     scheduler_enabled: bool = True
     scheduler_interval_seconds: int = 60
     public_base_url: str = ""
+    cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
     demo_mode: bool = False
     initial_admin_id: str = "admin"
     credentials_file: Path = Path("initial_admin_credentials.txt")
@@ -172,6 +186,7 @@ class BaseSettings:
                 prefix, "SCHEDULER_INTERVAL_SECONDS", 60, minimum=10, maximum=3600
             ),
             public_base_url=_env_str(prefix, "PUBLIC_BASE_URL", "").strip().rstrip("/"),
+            cors_origins=_env_csv(prefix, "CORS_ORIGINS", DEFAULT_CORS_ORIGINS),
             demo_mode=_env_bool(prefix, "DEMO_MODE", False),
             initial_admin_id=_env_str(prefix, "INITIAL_ADMIN_ID", "admin").strip() or "admin",
             credentials_file=Path(

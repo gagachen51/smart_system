@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>面向课程学习的智能问答与知识检索系统 · 交互验证原型</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <b>课学智答</b> · 面向课程学习的智能问答与知识检索系统（需求验证原型 v1.0）
+  </div>
+  <div class="status">
+    <span id="status-user" class="pill"></span>
+    <span id="status-clock" class="pill"></span>
+    <span id="status-restrict" class="pill warn" hidden></span>
+    <span class="clock-ops">
+      <button id="btn-advance-hour" title="模拟时钟 +1 小时（用于演示配额/窗口）">+1 小时</button>
+      <button id="btn-advance-day" title="模拟时钟 +1 天">+1 天</button>
+      <button id="btn-reset" title="重置演示数据">重置</button>
+    </span>
+  </div>
+  <div class="role-switch" id="role-switch"></div>
+</header>
+
+<nav class="tabs" id="app-tabs">
+  <button data-tab="library">1 · 资料与检索</button>
+  <button data-tab="qa">2 · 智能问答</button>
+  <button data-tab="mine">3 · 我的提问</button>
+  <button data-tab="admin">4 · 语料管理</button>
+  <button data-tab="quality">5 · 质量与反馈</button>
+  <button data-tab="dashboard">6 · 运营看板</button>
+</nav>
+
+<main class="wrap" id="main">
+
+  <!-- ① 资料与检索 -->
+  <section id="view-library" class="view">
+    <div class="guide"><b>这一页做什么：</b>按课程浏览语料与入库状态，按关键词检索"已发布"切片（含出处与相似度）。<b>怎么用：</b>选课程 → 输入关键词 → 检索；教师可上传资料（走"解析→向量化→审核"流水线，FR-21~FR-23）。</div>
+    <div class="row">
+      <label>课程 <select id="lib-course"></select></label>
+      <label>关键词 <input id="lib-keyword" placeholder="如：数据流图"></label>
+      <label>类型 <select id="filter-doctype"><option value="">全部</option><option>课件</option><option>讲义</option><option>教材</option><option>习题</option><option>公告</option></select></label>
+      <button id="btn-search">检索</button>
+      <button id="btn-upload" class="teacher-only" hidden>上传资料</button>
+    </div>
+    <p id="lib-results-hint" class="hint"></p>
+    <div id="lib-results" class="cards"></div>
+    <h3>课程语料与入库状态（SM-01）</h3>
+    <div id="lib-docs" class="cards"></div>
+  </section>
+
+  <!-- ② 智能问答 -->
+  <section id="view-qa" class="view">
+    <div class="guide"><b>这一页做什么：</b>在已选课程下提交自然语言问题，获得<b>基于课程资料、带引用</b>的回答；无依据时拒答并给建议（BR-02）。<b>怎么用：</b>输入问题 → 提问 → 点引用核对原文 → 评价 / 收藏 / 纠错。</div>
+    <div class="row">
+      <label>课程 <select id="qa-course"></select></label>
+      <span id="quota-hint" class="hint"></span>
+    </div>
+    <div id="qa-limit-banner" class="banner warn" hidden></div>
+    <div class="row">
+      <textarea id="qa-input" rows="2" maxlength="1000" placeholder="输入你的问题（≤1000 字，可粘贴代码/题干，BR-04）"></textarea>
+      <div>
+        <span id="char-count" class="hint">0/1000</span><br>
+        <button id="btn-ask">提问</button>
+      </div>
+    </div>
+    <div id="qa-result" class="cards"></div>
+    <div id="qa-actions" class="row" hidden>
+      <button id="btn-rate-help">👍 有帮助</button>
+      <button id="btn-rate-unhelp">👎 无帮助</button>
+      <select id="rate-reason" hidden>
+        <option value="">选择原因（必填）</option>
+        <option value="citation">引用错误</option>
+        <option value="content">内容错误</option>
+        <option value="incomplete">不完整</option>
+        <option value="wording">表述不清</option>
+      </select>
+      <button id="btn-fav">☆ 收藏</button>
+      <button id="btn-correct">✎ 纠错</button>
+    </div>
+    <div id="qa-citations" class="cards"></div>
+  </section>
+
+  <!-- ③ 我的提问 -->
+  <section id="view-mine" class="view">
+    <div class="guide"><b>这一页做什么：</b>查看本人提问历史（已回答/已拒答/纠错中）与收藏；可删除本人提问（软删除，BR-13）。</div>
+    <h3>提问历史</h3>
+    <div id="mine-list" class="cards"></div>
+    <h3>我的收藏</h3>
+    <div id="fav-list" class="cards"></div>
+  </section>
+
+  <!-- ④ 语料管理（教师） -->
+  <section id="view-admin" class="view">
+    <div class="guide"><b>这一页做什么（教师）：</b>管理语料流水线（重试/审核/驳回/下架）与抽检登记（只读统计，BR-18）。<b>规则：</b>下架与驳回必须填写原因（BR-09/ST-09），全部操作写审计日志；抽检不再直接改变语料状态。</div>
+    <div id="admin-guard" class="banner warn" hidden></div>
+    <div id="pipeline-board" class="cards"></div>
+  </section>
+
+  <!-- ⑤ 质量与反馈 -->
+  <section id="view-quality" class="view">
+    <div class="guide"><b>这一页做什么：</b>问答与纠错综合查询（FR-64）、纠错处理（BR-10/BR-12）、反馈办结（BR-19）、申诉审核（BR-17）、滥用受限管理（BR-20）与低分关注/抽检只读统计（BR-21/BR-18）。</div>
+    <h3>问答与纠错综合查询</h3>
+    <div class="row">
+      <label>状态 <select id="query-status"><option value="">全部</option><option value="answered">已回答</option><option value="refused">已拒答</option><option value="correcting">纠错中</option></select></label>
+      <label>来源 <select id="query-source"><option value="">全部</option><option value="generated">检索生成</option><option value="faq">课程问答集</option><option value="degraded">降级模式</option></select></label>
+      <label>关键词 <input id="query-keyword" placeholder="姓名/学号/问题内容"></label>
+    </div>
+    <table class="tbl"><thead><tr><th>编号</th><th>提问人</th><th>课程</th><th>问题</th><th>状态</th><th>来源</th></tr></thead><tbody id="query-tbody"></tbody></table>
+    <h3>纠错单处理</h3>
+    <div id="corrections-list" class="cards"></div>
+    <h3>语料问题反馈（BR-19）</h3>
+    <div class="row"><button id="btn-feedback-new" class="student-only" hidden>提交语料反馈（FR-66）</button></div>
+    <div id="feedbacks-list" class="cards"></div>
+    <h3>违规申诉（BR-17）</h3>
+    <div id="appeals-list" class="cards"></div>
+    <h3>滥用与受限管理（BR-20）</h3>
+    <table class="tbl"><thead><tr><th>账号</th><th>姓名</th><th>信用分</th><th>限制状态</th><th>操作</th></tr></thead><tbody id="users-tbody"></tbody></table>
+    <h3>低分关注与抽检记录（只读统计，BR-21 / BR-18）</h3>
+    <div id="flagged-list" class="cards"></div>
+    <h3>课程问答集 FAQ（FR-43）</h3>
+    <div class="row"><button id="btn-faq-add" class="teacher-only" hidden>新增 FAQ</button></div>
+    <div id="faq-list" class="cards"></div>
+  </section>
+
+  <!-- ⑥ 运营看板 -->
+  <section id="view-dashboard" class="view">
+    <div class="guide"><b>这一页做什么：</b>课程提问量、拒答率、命中率、待审核、未处理纠错与切片引用排行；<b>10 秒自动刷新</b>，网络异常时保留上一轮有效快照（NFR-10）。</div>
+    <div id="net-error-banner" class="banner warn" hidden>网络异常：已保留上一轮有效快照，操作不中断（NFR-10）。</div>
+    <div class="row">
+      <label>课程 <select id="dash-course"></select></label>
+      <span id="countdown-pill" class="pill"></span>
+      <button id="btn-refresh-now">立即刷新</button>
+      <button id="btn-toggle-neterror">模拟网络异常：关</button>
+      <button id="btn-toggle-autorefresh">暂停自动刷新</button>
+    </div>
+    <div id="kpi-rows" class="kpis"></div>
+    <p id="last-valid-snapshot" class="hint"></p>
+    <div class="charts">
+      <div class="chart"><h4>近 7 日提问量与拒答量</h4><div id="chart-weekly"></div></div>
+      <div class="chart"><h4>切片被引用排行（FR-62）</h4><div id="chart-top"></div></div>
+    </div>
+  </section>
+
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<div id="modal-root"></div>
+
+<script src="domain.js"></script>
+<script src="seed.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -224,7 +224,7 @@ class DocumentEngine:
             if not cleaned_reason:
                 raise ValidationFailed("A rejection reason is required", rule="BR-18")
             if len(cleaned_reason) > 200:
-                raise ValidationFailed("Reason must be at most 200 characters")
+                raise ValidationFailed("Reason must be at most 200 characters", rule="BR-18")
             saved = replace(
                 document,
                 status=DocumentStatus.REJECTED,
@@ -271,7 +271,7 @@ class DocumentEngine:
         if not cleaned_reason:
             raise ValidationFailed("An offline reason is required", rule="BR-18")
         if len(cleaned_reason) > 200:
-            raise ValidationFailed("Reason must be at most 200 characters")
+            raise ValidationFailed("Reason must be at most 200 characters", rule="BR-18")
         timestamp = now or self.clock.now()
         saved = replace(
             document,

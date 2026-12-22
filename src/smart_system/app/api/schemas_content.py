@@ -61,13 +61,15 @@ class DocumentReviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: Literal["approve", "reject"]
-    reason: str = Field(default="", max_length=200)
+    # reason 必填/空白/超长由 DocumentEngine 统一校验并返回 422 rule=BR-18。
+    reason: str = ""
 
 
 class DocumentOfflineIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reason: str = Field(min_length=1, max_length=200)
+    # reason 必填/空白/超长由 DocumentEngine 统一校验并返回 422 rule=BR-18。
+    reason: str = ""
 
 
 class AskIn(BaseModel):

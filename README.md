@@ -25,6 +25,16 @@ python -X utf8 scripts/verify_release.py
 ## 项目导航
 
 - [成员对接](docs/HANDOFF.md)与[项目文档索引](docs/README.md)
-- `src/smart_system/` 包含业务应用和通用内核。
-- `scripts/` 包含启动、演示数据、备份和发布自检脚本。
-- `tests/` 包含后端和前端测试。
+- [团队并行工作流（Phase 0 冻结）](docs/TEAM_WORKFLOW.md)与[基线对齐 ADR](docs/ADR-001-baseline-alignment.md)
+- [TASK-01 认证/资料流水线](docs/tasks/TASK-01-auth-doc-pipeline.md) · [TASK-02 检索问答/SSE/纠错](docs/tasks/TASK-02-rag-qa-engine.md) · [TASK-03 原生前端](docs/tasks/TASK-03-web-frontend.md) · [TASK-04 平台运营/交付](docs/tasks/TASK-04-platform-ops.md)
+- `src/smart_system/` 包含业务应用（`app/`）和通用内核（`core/`）。
+- `scripts/` 包含启动、演示数据、备份、评测和发布自检脚本。
+- `tests/` 包含后端和前端测试；`prototype/` 与定稿需求文档为只读归档。
+
+## 并行开发约定
+
+- 4 条功能分支：`feature/auth-doc-pipeline`（陈景标）、`feature/rag-qa-engine`（沈家炜）、`feature/web-frontend`（陈高阳）、`feature/platform-ops`（刘建修），均从最新 `main` 重切。
+- 共享文件已冻结：`src/smart_system/app/domain/ports.py`、`app/storage/migrations.py`、`app/service/container.py`、`app/api/app.py`、`app/api/schemas_content.py`、`app/domain/rules.py`、`core/http/app.py`、`core/config.py` 等；各分支只改自己任务书的 Writable 清单。
+- 任何契约（端口签名、迁移、路由前缀、错误码、参数白名单）变更必须先提协调 PR，并同步 [ADR-001](docs/ADR-001-baseline-alignment.md) 与任务书；禁止直接 push `main`。
+- 只读归档：`需求规格说明书.md`、`A-需求分析质量验证报告.md`、`B-AI智能体使用验证报告.md`、`attachments/`、`prototype/`、`docs/ADR-001-baseline-alignment.md`。
+- 禁止提交 `*.db`、`*.db-wal`、`*.db-shm`、`data/chroma/`、`storage/documents/` 真实文件、真实 `.env` 与真实 API Key；禁止实现 P2（信用分、申诉、双重封禁、学生评价/低分关注、抽检、多版本精确下架过滤）。
