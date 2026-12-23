@@ -86,3 +86,27 @@ def audit(
     return success(
         {"events": engine.admin_audit_logs(session.account.id, limit=limit, query=q)}
     )
+
+
+@router.get("/knowledge", summary="Knowledge base and vector index snapshot")
+def knowledge(
+    session: AuthSession = Depends(get_session),
+    engine: AppEngine = Depends(read_engine),
+) -> JSONResponse:
+    return success(engine.admin_knowledge(session.account.id))
+
+
+@router.get("/models", summary="Model provider usage without credentials")
+def models(
+    session: AuthSession = Depends(get_session),
+    engine: AppEngine = Depends(read_engine),
+) -> JSONResponse:
+    return success(engine.admin_models(session.account.id))
+
+
+@router.get("/system", summary="Runtime status for operations")
+def system(
+    session: AuthSession = Depends(get_session),
+    engine: AppEngine = Depends(read_engine),
+) -> JSONResponse:
+    return success(engine.admin_system(session.account.id))

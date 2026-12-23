@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from ....core.auth.service import get_account as get_kernel_account
 from ....core.auth.service import normalize_account_id
@@ -179,3 +180,63 @@ class AdminEngine:
         bounded = max(1, min(int(limit), 200))
         rows = self.repository.admin_audit_events(limit=bounded, query=query)
         return [self._audit_dict(row) for row in rows]
+
+    # ------------------------------------------------------------------
+    # Knowledge base, model providers and system snapshot (read-only ops)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _safe_url(value: str) -> str:
+        text = str(value or "").strip()
+        if not text:
+            return ""
+        try:
+            parts = urlsplit(text)
+        except ValueError:
+            return ""
+        if not parts.scheme or not parts.hostname:
+            return ""
+        host = parts.hostname
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        port = f":{parts.port}" if parts.port else ""
+        path = parts.path.rstrip("/")
+        return f"{parts.scheme}://{host}{port}{path}"
+
+    def admin_knowledge(self, actor_id: str) -> dict[str, Any]:
+        """Read-only view of the knowledge corpus and vector index coverage."""
+        self._admin_profile(actor_id)
+        return self.repository.admin_knowledge_snapshot()
+
+    def admin_models(self, actor_id: str) -> dict[str, Any]:
+        """Aggregate model provider usage without exposing API keys."""
+        self._admin_profile(actor_id)
+        snapshot = self.repository.admin_models_snapshot()
+        for provider in snapshot["providers"]:
+            provider["base_url"] = self._safe_url(provider["base_url"])
+        return snapshot
+
+    def admin_system(self, actor_id: str) -> dict[str, Any]:
+        """Runtime snapshot for operations: environment, DB, vector store, retrieval."""
+        self._admin_profile(actor_id)
+        snapshot = self.repository.admin_system_snapshot()
+        settings = self.settings
+        qdrant_url = getattr(settings, "qdrant_url", "") if settings is not None else ""
+        qdrant_path = getattr(settings, "qdrant_path", "") if settings is not None else ""
+        return {
+            "env": getattr(settings, "env", "") if settings is not None else "",
+            "db": {
+                "size_bytes": snapshot["db_size_bytes"],
+                "journal_mode": snapshot["journal_mode"],
+                "schema_versions": snapshot["schema_versions"],
+            },
+            "vector_store": {
+                "mode": "remote" if qdrant_url else "embedded",
+                "location": self._safe_url(qdrant_url) if qdrant_url else str(qdrant_path),
+            },
+            "retrieval": {
+                "top_k": getattr(settings, "retrieval_top_k", None) if settings is not None else None,
+                "candidates": getattr(settings, "retrieval_candidates", None) if settings is not None else None,
+                "rerank_enabled": bool(getattr(settings, "rerank_enabled", False)) if settings is not None else False,
+                "model_timeout_seconds": getattr(settings, "model_timeout_seconds", None) if settings is not None else None,
+            },
+        }

@@ -10,6 +10,8 @@ import {
   CheckCircle2,
   Copy,
   Cpu,
+  Database,
+  HardDrive,
   KeyRound,
   LayoutDashboard,
   Loader2,
@@ -19,13 +21,15 @@ import {
   RefreshCw,
   ScrollText,
   Search,
+  Server,
   ShieldCheck,
+  SlidersHorizontal,
   Users,
 } from 'lucide-react';
 import { api } from './api';
-import type { Course, User } from './types';
+import type { User } from './types';
 
-type Section = 'overview' | 'accounts' | 'courses' | 'audit';
+type Section = 'overview' | 'accounts' | 'knowledge' | 'models' | 'system' | 'audit';
 
 interface AuditEvent {
   id: string;
@@ -79,11 +83,93 @@ interface Overview {
   generated_at: string;
 }
 
+interface KnowledgeCourse {
+  id: number;
+  code: string;
+  name: string;
+  term: string;
+  visibility: string;
+  documents: number;
+  published_documents: number;
+  chunks: number;
+  students: number;
+  teachers: number;
+}
+
+interface KnowledgeCustomCourse {
+  id: number;
+  name: string;
+  owner_id: string;
+  owner_name: string;
+  chunks: number;
+  updated_at: string | null;
+}
+
+interface KnowledgeSnapshot {
+  documents_by_status: Record<string, number>;
+  chunks_total: number;
+  published_chunks: number;
+  note_chunks: number;
+  custom_chunks: number;
+  embedded_document_chunks: number;
+  embedded_note_chunks: number;
+  embedded_custom_chunks: number;
+  custom_course_total: number;
+  courses: KnowledgeCourse[];
+  custom_courses: KnowledgeCustomCourse[];
+}
+
+interface ModelProviderRow {
+  id: number;
+  owner_id: string;
+  owner_name: string;
+  name: string;
+  kind: string;
+  provider_type: string;
+  base_url: string;
+  model: string;
+  is_default: boolean;
+  updated_at: string | null;
+}
+
+interface ModelsSnapshot {
+  by_kind: Record<string, { providers: number; accounts: number }>;
+  providers: ModelProviderRow[];
+}
+
+interface SystemSnapshot {
+  env: string;
+  db: { size_bytes: number; journal_mode: string; schema_versions: Record<string, number> };
+  vector_store: { mode: string; location: string };
+  retrieval: {
+    top_k: number | null;
+    candidates: number | null;
+    rerank_enabled: boolean;
+    model_timeout_seconds: number | null;
+  };
+}
+
 const ROLE_LABELS: Record<string, string> = {
   student: '学生',
   teacher: '教师',
   admin: '管理员',
   unassigned: '未分配',
+};
+
+const KIND_LABELS: Record<string, string> = {
+  chat: '对话模型',
+  embedding: '向量模型',
+  rerank: '重排模型',
+};
+
+const DOC_STATUS_LABELS: Record<string, string> = {
+  published: '已发布',
+  pending_review: '待发布',
+  uploaded: '待处理',
+  processing: '解析中',
+  rejected: '已驳回',
+  offline: '已下架',
+  process_failed: '解析失败',
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -105,15 +191,23 @@ const ACTION_LABELS: Record<string, string> = {
 const SECTION_META: Record<Section, { title: string; sub: string }> = {
   overview: {
     title: '平台概览',
-    sub: '这里只负责平台运维与内容合规。学生的课程库、Agent、模型配置全部自助，不经过后台。',
+    sub: '运维视角：账号、课程知识库、对话活动与近期操作。教学与问答都在学习端自助完成。',
   },
   accounts: {
     title: '账号管理',
     sub: '查看注册账号与学习活动，处置违规账号或帮助忘记密码的同学重置密码。',
   },
-  courses: {
-    title: '官方课程',
-    sub: '维护平台公共课程目录；个人课程由学生、教师在自己的课程库里自助管理。',
+  knowledge: {
+    title: '知识库运维',
+    sub: '课程资料、切片和向量索引的覆盖情况；官方课程目录仅作内容兜底维护。',
+  },
+  models: {
+    title: '模型与用量',
+    sub: '用户自行接入的对话 / 向量 / 重排模型服务统计；只显示脱敏信息，永远不展示 API Key。',
+  },
+  system: {
+    title: '系统状态',
+    sub: '运行环境、SQLite、Qdrant 与检索参数快照，便于排查问题和部署核对。',
   },
   audit: {
     title: '审计日志',
@@ -136,6 +230,12 @@ function actionTone(action: string): string {
 function formatTime(value?: string | null): string {
   if (!value) return '—';
   return value.replace('T', ' ').slice(0, 16);
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function detailsSummary(event: AuditEvent): string {
@@ -161,7 +261,9 @@ export default function AdminConsole({
   const [section, setSection] = useState<Section>('overview');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [knowledge, setKnowledge] = useState<KnowledgeSnapshot | null>(null);
+  const [models, setModels] = useState<ModelsSnapshot | null>(null);
+  const [systemInfo, setSystemInfo] = useState<SystemSnapshot | null>(null);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [accountQuery, setAccountQuery] = useState('');
@@ -176,18 +278,14 @@ export default function AdminConsole({
   });
   const [creatingCourse, setCreatingCourse] = useState(false);
 
-  const loadOverview = useCallback(async () => {
-    setOverview(await api<Overview>('/admin/overview'));
-  }, []);
-
   const loadAccounts = useCallback(async () => {
     const data = await api<{ accounts: AdminAccount[] }>('/admin/accounts');
     setAccounts(data.accounts);
   }, []);
 
   const loadCourses = useCallback(async () => {
-    const data = await api<{ courses: Course[] }>('/courses');
-    setCourses(data.courses);
+    const data = await api<KnowledgeSnapshot>('/admin/knowledge');
+    setKnowledge(data);
   }, []);
 
   const loadAudit = useCallback(async (query = '') => {
@@ -199,16 +297,18 @@ export default function AdminConsole({
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      if (section === 'overview') await loadOverview();
+      if (section === 'overview') setOverview(await api<Overview>('/admin/overview'));
       else if (section === 'accounts') await loadAccounts();
-      else if (section === 'courses') await loadCourses();
+      else if (section === 'knowledge') await loadCourses();
+      else if (section === 'models') setModels(await api<ModelsSnapshot>('/admin/models'));
+      else if (section === 'system') setSystemInfo(await api<SystemSnapshot>('/admin/system'));
       else await loadAudit(auditQuery);
     } catch (err: any) {
       if (err?.status !== 401) showToast(err.message || '加载后台数据失败', true);
     } finally {
       setLoading(false);
     }
-  }, [section, auditQuery, loadOverview, loadAccounts, loadCourses, loadAudit, showToast]);
+  }, [section, auditQuery, loadAccounts, loadCourses, loadAudit, showToast]);
 
   useEffect(() => {
     void refresh();
@@ -288,7 +388,7 @@ export default function AdminConsole({
         method: 'POST',
         body: { code, name, term, visibility: courseForm.visibility },
       });
-      showToast('课程已创建');
+      showToast('官方课程已创建');
       setCourseForm({ code: '', name: '', term, visibility: courseForm.visibility });
       await loadCourses();
     } catch (err: any) {
@@ -298,7 +398,7 @@ export default function AdminConsole({
     }
   };
 
-  const toggleCourseVisibility = async (course: Course) => {
+  const toggleCourseVisibility = async (course: KnowledgeCourse) => {
     const next = course.visibility === 'public' ? 'enrolled' : 'public';
     setBusyId(`course-${course.id}`);
     try {
@@ -328,7 +428,9 @@ export default function AdminConsole({
   const navItems: { id: Section; label: string; hint: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: '平台概览', hint: '数据与动态', icon: <LayoutDashboard size={17} /> },
     { id: 'accounts', label: '账号管理', hint: '停用 / 重置密码', icon: <Users size={17} /> },
-    { id: 'courses', label: '官方课程', hint: '公共课程目录', icon: <BookOpen size={17} /> },
+    { id: 'knowledge', label: '知识库运维', hint: '切片与向量覆盖', icon: <Database size={17} /> },
+    { id: 'models', label: '模型与用量', hint: '接入统计（脱敏）', icon: <Cpu size={17} /> },
+    { id: 'system', label: '系统状态', hint: '数据库 / 向量库', icon: <Server size={17} /> },
     { id: 'audit', label: '审计日志', hint: '操作记录', icon: <ScrollText size={17} /> },
   ];
 
@@ -341,7 +443,7 @@ export default function AdminConsole({
           </div>
           <div className="adm-brand-text">
             <strong>知课</strong>
-            <span>运营后台</span>
+            <span>运维后台</span>
           </div>
         </div>
 
@@ -363,9 +465,9 @@ export default function AdminConsole({
 
         <div className="adm-side-note">
           <div className="adm-side-note-head">
-            <ShieldCheck size={13} /> 管理边界
+            <ShieldCheck size={13} /> 运维边界
           </div>
-          <p>管理员只做运维与合规，不是课程管理员。学生和教师的课程、Agent 与模型都由本人自助。</p>
+          <p>账号处置、知识库与索引巡检、模型接入统计、系统状态和审计。学习、选课、问答都由用户在学习端自助完成。</p>
         </div>
 
         <div className="adm-side-foot">
@@ -373,7 +475,7 @@ export default function AdminConsole({
             <div className="adm-me-avatar">{(user.id || 'A').slice(0, 1).toUpperCase()}</div>
             <div className="adm-me-text">
               <strong>{user.id}</strong>
-              <span>运营管理员</span>
+              <span>运维管理员</span>
             </div>
           </div>
           <button className="adm-logout" onClick={onLogout} title="退出登录">
@@ -523,37 +625,39 @@ export default function AdminConsole({
             </section>
           )}
 
-          {section === 'courses' && (
-            <div className="adm-course-layout">
-              <form className="adm-course-form" onSubmit={createCourse}>
+          {section === 'knowledge' && <KnowledgeSection knowledge={knowledge} loading={loading} />}
+
+          {section === 'knowledge' && (
+            <>
+              <form className="adm-course-form adm-inline-course-form" onSubmit={createCourse}>
                 <div className="adm-form-head">
                   <div className="adm-form-icon">
-                    <Plus size={16} />
+                    <BookOpen size={16} />
                   </div>
                   <div>
-                    <h3>新增官方课程</h3>
-                    <p>创建后学生、教师可在官方课程列表中看到并按权限加入自己的 Agent。</p>
+                    <h3>官方课程目录（内容兜底维护）</h3>
+                    <p>教师自助开课入口开放前，由运维在这里兜底维护公共课程目录；学生自己的课程在「我的课程库」。</p>
                   </div>
                 </div>
-                <label className="adm-field">
-                  <span>课程代码</span>
-                  <input
-                    value={courseForm.code}
-                    onChange={(event) => setCourseForm({ ...courseForm, code: event.target.value })}
-                    placeholder="如 CS304"
-                    maxLength={32}
-                  />
-                </label>
-                <label className="adm-field">
-                  <span>课程名称</span>
-                  <input
-                    value={courseForm.name}
-                    onChange={(event) => setCourseForm({ ...courseForm, name: event.target.value })}
-                    placeholder="如 数据库原理"
-                    maxLength={120}
-                  />
-                </label>
-                <div className="adm-field-row">
+                <div className="adm-course-fields">
+                  <label className="adm-field">
+                    <span>课程代码</span>
+                    <input
+                      value={courseForm.code}
+                      onChange={(event) => setCourseForm({ ...courseForm, code: event.target.value })}
+                      placeholder="如 CS304"
+                      maxLength={32}
+                    />
+                  </label>
+                  <label className="adm-field">
+                    <span>课程名称</span>
+                    <input
+                      value={courseForm.name}
+                      onChange={(event) => setCourseForm({ ...courseForm, name: event.target.value })}
+                      placeholder="如 数据库原理"
+                      maxLength={120}
+                    />
+                  </label>
                   <label className="adm-field">
                     <span>学期</span>
                     <input
@@ -573,18 +677,19 @@ export default function AdminConsole({
                       <option value="public">公开</option>
                     </select>
                   </label>
+                  <button className="adm-btn solid" type="submit" disabled={creatingCourse}>
+                    {creatingCourse ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+                    创建课程
+                  </button>
                 </div>
-                <button className="adm-btn solid wide" type="submit" disabled={creatingCourse}>
-                  {creatingCourse ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
-                  创建课程
-                </button>
               </form>
 
-              <section className="adm-panel adm-course-panel">
+              <section className="adm-panel">
                 <div className="adm-panel-head">
                   <div className="adm-panel-title">
-                    <h2>官方课程目录</h2>
-                    <span className="adm-pill-count">{courses.length}</span>
+                    <h2>官方课程与知识库</h2>
+                    <span className="adm-pill-count">{knowledge?.courses.length ?? 0}</span>
+                    <small>只读视角：资料与切片覆盖情况</small>
                   </div>
                 </div>
                 <div className="adm-table-wrap">
@@ -594,11 +699,14 @@ export default function AdminConsole({
                         <th>课程</th>
                         <th>学期</th>
                         <th>可见性</th>
+                        <th>成员</th>
+                        <th>资料（已发布 / 全部）</th>
+                        <th>发布切片</th>
                         <th className="align-right">操作</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {courses.map((course) => (
+                      {(knowledge?.courses || []).map((course) => (
                         <tr key={course.id}>
                           <td>
                             <div className="adm-account-cell">
@@ -615,6 +723,19 @@ export default function AdminConsole({
                               {course.visibility === 'public' ? '公开' : '仅选课'}
                             </span>
                           </td>
+                          <td className="adm-muted">
+                            <div className="adm-data-chips">
+                              <span>{course.teachers} 教师</span>
+                              <span>{course.students} 学生</span>
+                            </div>
+                          </td>
+                          <td className="adm-muted">
+                            <span className={course.published_documents ? 'adm-num-ok' : 'adm-num-warn'}>
+                              {course.published_documents}
+                            </span>{' '}
+                            / {course.documents}
+                          </td>
+                          <td className="adm-muted">{course.chunks}</td>
                           <td>
                             <div className="adm-row-actions">
                               <button
@@ -628,11 +749,11 @@ export default function AdminConsole({
                           </td>
                         </tr>
                       ))}
-                      {!courses.length && (
+                      {!knowledge?.courses.length && (
                         <tr>
-                          <td colSpan={4}>
+                          <td colSpan={7}>
                             <div className="adm-empty">
-                              {loading ? '正在加载课程…' : '还没有官方课程，在左侧创建第一门课'}
+                              {loading ? '正在加载知识库…' : '还没有官方课程，可在上方创建第一门课'}
                             </div>
                           </td>
                         </tr>
@@ -641,7 +762,247 @@ export default function AdminConsole({
                   </table>
                 </div>
               </section>
-            </div>
+
+              <section className="adm-panel">
+                <div className="adm-panel-head">
+                  <div className="adm-panel-title">
+                    <h2>用户自定义课程</h2>
+                    <span className="adm-pill-count">{knowledge?.custom_course_total ?? 0}</span>
+                    <small>学生 / 教师自助创建，参与各自 Agent 的检索</small>
+                  </div>
+                </div>
+                <div className="adm-table-wrap">
+                  <table className="adm-table">
+                    <thead>
+                      <tr>
+                        <th>课程</th>
+                        <th>归属账号</th>
+                        <th>切片数</th>
+                        <th>最近更新</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(knowledge?.custom_courses || []).map((course) => (
+                        <tr key={course.id}>
+                          <td>
+                            <strong>{course.name}</strong>
+                          </td>
+                          <td className="adm-muted">
+                            {course.owner_name}
+                            <span className="adm-subtext">{course.owner_id}</span>
+                          </td>
+                          <td className="adm-muted">{course.chunks}</td>
+                          <td className="adm-muted adm-nowrap">{formatTime(course.updated_at)}</td>
+                        </tr>
+                      ))}
+                      {!knowledge?.custom_courses?.length && (
+                        <tr>
+                          <td colSpan={4}>
+                            <div className="adm-empty">{loading ? '正在加载…' : '还没有用户创建自定义课程'}</div>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+
+          {section === 'models' && (
+            <>
+              <div className="adm-stats adm-stats-3">
+                {(['chat', 'embedding', 'rerank'] as const).map((kind) => {
+                  const stats = models?.by_kind?.[kind] || { providers: 0, accounts: 0 };
+                  return (
+                    <motion.div
+                      key={kind}
+                      className={'adm-stat tone-' + (kind === 'chat' ? 'green' : kind === 'embedding' ? 'blue' : 'violet')}
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.3 }}
+                    >
+                      <div className="adm-stat-head">
+                        <span className="adm-stat-icon">
+                          {kind === 'chat' ? <MessageSquare size={18} /> : kind === 'embedding' ? <Cpu size={18} /> : <SlidersHorizontal size={18} />}
+                        </span>
+                        <span className="adm-stat-label">{KIND_LABELS[kind]}</span>
+                      </div>
+                      <div className="adm-stat-value">
+                        {stats.providers}
+                        <small>个服务</small>
+                      </div>
+                      <div className="adm-stat-sub">来自 {stats.accounts} 个账号的自助配置</div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+
+              <section className="adm-panel">
+                <div className="adm-panel-head">
+                  <div className="adm-panel-title">
+                    <h2>已接入的模型服务</h2>
+                    <span className="adm-pill-count">{models?.providers.length ?? 0}</span>
+                    <small>接口地址与密钥已脱敏处理；API Key 加密保存在库中，后台不可见</small>
+                  </div>
+                </div>
+                <div className="adm-table-wrap">
+                  <table className="adm-table">
+                    <thead>
+                      <tr>
+                        <th>归属账号</th>
+                        <th>服务名称</th>
+                        <th>类型</th>
+                        <th>模型</th>
+                        <th>接口地址（脱敏）</th>
+                        <th>状态</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(models?.providers || []).map((provider) => (
+                        <tr key={provider.id}>
+                          <td>
+                            <div className="adm-account-cell">
+                              <span className="adm-avatar">{provider.owner_name.slice(0, 1).toUpperCase()}</span>
+                              <div>
+                                <strong>{provider.owner_name}</strong>
+                                <small>{provider.owner_id}</small>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <strong>{provider.name}</strong>
+                            <span className="adm-subtext">{provider.provider_type}</span>
+                          </td>
+                          <td>
+                            <span className={'adm-kind-chip kind-' + provider.kind}>
+                              {KIND_LABELS[provider.kind] || provider.kind}
+                            </span>
+                          </td>
+                          <td className="adm-muted">{provider.model}</td>
+                          <td className="adm-muted adm-url-cell">{provider.base_url || '—'}</td>
+                          <td>
+                            {provider.is_default ? (
+                              <span className="adm-status on">
+                                <i /> 默认
+                              </span>
+                            ) : (
+                              <span className="adm-muted">备用</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {!models?.providers.length && (
+                        <tr>
+                          <td colSpan={6}>
+                            <div className="adm-empty">
+                              {loading ? '正在加载模型服务…' : '还没有用户配置模型服务'}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+
+          {section === 'system' && (
+            <section className="adm-panel">
+              <div className="adm-panel-head">
+                <div className="adm-panel-title">
+                  <h2>运行环境</h2>
+                  <small>只读快照，便于排障与部署核对</small>
+                </div>
+              </div>
+              {systemInfo ? (
+                <div className="adm-sys-grid">
+                  <div className="adm-sys-card">
+                    <div className="adm-sys-head">
+                      <Server size={15} /> 应用环境
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>运行模式</dt>
+                        <dd>{systemInfo.env || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt>Schema 版本</dt>
+                        <dd>
+                          {Object.entries(systemInfo.db.schema_versions)
+                            .map(([component, version]) => `${component} v${version}`)
+                            .join(' · ') || '—'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  <div className="adm-sys-card">
+                    <div className="adm-sys-head">
+                      <HardDrive size={15} /> 业务数据库（SQLite）
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>文件大小</dt>
+                        <dd>{formatBytes(systemInfo.db.size_bytes)}</dd>
+                      </div>
+                      <div>
+                        <dt>日志模式</dt>
+                        <dd>{systemInfo.db.journal_mode || '—'}</dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  <div className="adm-sys-card">
+                    <div className="adm-sys-head">
+                      <Database size={15} /> 向量库（Qdrant）
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>接入方式</dt>
+                        <dd>{systemInfo.vector_store.mode === 'remote' ? '远程 Qdrant 服务' : '本地嵌入式存储'}</dd>
+                      </div>
+                      <div>
+                        <dt>位置</dt>
+                        <dd className="adm-break">{systemInfo.vector_store.location || '—'}</dd>
+                      </div>
+                    </dl>
+                  </div>
+
+                  <div className="adm-sys-card">
+                    <div className="adm-sys-head">
+                      <SlidersHorizontal size={15} /> 检索参数
+                    </div>
+                    <dl>
+                      <div>
+                        <dt>召回 / 重排</dt>
+                        <dd>
+                          候选 {systemInfo.retrieval.candidates ?? '—'} → Top {systemInfo.retrieval.top_k ?? '—'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>重排开关</dt>
+                        <dd>{systemInfo.retrieval.rerank_enabled ? '启用' : '关闭'}</dd>
+                      </div>
+                      <div>
+                        <dt>模型超时</dt>
+                        <dd>{systemInfo.retrieval.model_timeout_seconds ?? '—'} 秒</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </div>
+              ) : (
+                <div className="adm-empty">{loading ? '正在读取系统状态…' : '暂无系统状态'}</div>
+              )}
+              <div className="adm-guide-note">
+                <ShieldCheck size={14} />
+                <span>
+                  运维提示：本地嵌入式 Qdrant 同一时间只允许一个进程访问；备份可执行
+                  <code> python run.py backup</code>。正式上线请设置生产环境、HTTPS 与随机 SECRET_KEY。
+                </span>
+              </div>
+            </section>
           )}
 
           {section === 'audit' && (
@@ -734,6 +1095,107 @@ export default function AdminConsole({
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+function KnowledgeSection({
+  knowledge,
+  loading,
+}: {
+  knowledge: KnowledgeSnapshot | null;
+  loading: boolean;
+}) {
+  if (!knowledge) {
+    return (
+      <section className="adm-panel">
+        <div className="adm-empty">{loading ? '正在读取知识库快照…' : '暂无知识库数据'}</div>
+      </section>
+    );
+  }
+  const publishedChunks = knowledge.published_chunks || 0;
+  const embedded = knowledge.embedded_document_chunks || 0;
+  const coverage = publishedChunks ? Math.min(100, Math.round((embedded / publishedChunks) * 100)) : 0;
+  const statusOrder = ['published', 'pending_review', 'uploaded', 'processing', 'rejected', 'offline', 'process_failed'];
+
+  return (
+    <>
+      <div className="adm-stats adm-stats-4">
+        <motion.div className="adm-stat tone-green" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
+          <div className="adm-stat-head">
+            <span className="adm-stat-icon">
+              <BookOpen size={18} />
+            </span>
+            <span className="adm-stat-label">已发布切片</span>
+          </div>
+          <div className="adm-stat-value">
+            {knowledge.published_chunks}
+            <small>/ 全部 {knowledge.chunks_total}</small>
+          </div>
+          <div className="adm-stat-sub">来自已发布课程资料的检索切片</div>
+        </motion.div>
+
+        <motion.div className="adm-stat tone-blue" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05, duration: 0.3 }}>
+          <div className="adm-stat-head">
+            <span className="adm-stat-icon">
+              <Cpu size={18} />
+            </span>
+            <span className="adm-stat-label">文档向量覆盖</span>
+          </div>
+          <div className="adm-stat-value">
+            {coverage}
+            <small>%</small>
+          </div>
+          <div className="adm-stat-sub">
+            已向量化 {embedded} / 已发布切片 {publishedChunks}（首次检索时自动补齐）
+          </div>
+        </motion.div>
+
+        <motion.div className="adm-stat tone-violet" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1, duration: 0.3 }}>
+          <div className="adm-stat-head">
+            <span className="adm-stat-icon">
+              <Bot size={18} />
+            </span>
+            <span className="adm-stat-label">自定义课程</span>
+          </div>
+          <div className="adm-stat-value">
+            {knowledge.custom_course_total}
+            <small>门</small>
+          </div>
+          <div className="adm-stat-sub">切片 {knowledge.custom_chunks} · 已向量化 {knowledge.embedded_custom_chunks}</div>
+        </motion.div>
+
+        <motion.div className="adm-stat tone-clay" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15, duration: 0.3 }}>
+          <div className="adm-stat-head">
+            <span className="adm-stat-icon">
+              <MessageSquare size={18} />
+            </span>
+            <span className="adm-stat-label">个人笔记资料</span>
+          </div>
+          <div className="adm-stat-value">
+            {knowledge.note_chunks}
+            <small>切片</small>
+          </div>
+          <div className="adm-stat-sub">已向量化 {knowledge.embedded_note_chunks}（随工作区 Agent 检索）</div>
+        </motion.div>
+      </div>
+
+      <section className="adm-panel">
+        <div className="adm-panel-head">
+          <div className="adm-panel-title">
+            <h2>资料状态分布</h2>
+            <small>官方课程资料按发布状态统计</small>
+          </div>
+        </div>
+        <div className="adm-status-row">
+          {statusOrder.map((status) => (
+            <span key={status} className={'adm-doc-status status-' + status}>
+              {DOC_STATUS_LABELS[status] || status}
+              <strong>{knowledge.documents_by_status[status] || 0}</strong>
+            </span>
+          ))}
+        </div>
+      </section>
+    </>
   );
 }
 
@@ -857,7 +1319,7 @@ function OverviewSection({
         <section className="adm-panel adm-guide">
           <div className="adm-panel-head">
             <div className="adm-panel-title">
-              <h2>常用运维</h2>
+              <h2>运维入口</h2>
             </div>
           </div>
           <div className="adm-guide-list">
@@ -871,30 +1333,30 @@ function OverviewSection({
               </span>
               <ArrowUpRight size={14} />
             </button>
-            <button className="adm-guide-item" onClick={() => onGo('courses')}>
+            <button className="adm-guide-item" onClick={() => onGo('knowledge')}>
               <span className="adm-guide-icon clay">
                 <BookOpen size={16} />
               </span>
               <span className="adm-guide-text">
-                <strong>官方课程</strong>
-                <small>维护公共课程目录与公开范围</small>
+                <strong>知识库运维</strong>
+                <small>看资料状态、切片与向量覆盖率</small>
               </span>
               <ArrowUpRight size={14} />
             </button>
-            <button className="adm-guide-item" onClick={() => onGo('audit')}>
+            <button className="adm-guide-item" onClick={() => onGo('system')}>
               <span className="adm-guide-icon violet">
-                <ScrollText size={16} />
+                <Server size={16} />
               </span>
               <span className="adm-guide-text">
-                <strong>审计日志</strong>
-                <small>追溯谁在什么时候改了什么</small>
+                <strong>系统状态</strong>
+                <small>数据库、Qdrant 与检索参数快照</small>
               </span>
               <ArrowUpRight size={14} />
             </button>
           </div>
           <div className="adm-guide-note">
             <ShieldCheck size={14} />
-            <span>这里没有“课程审批”“学生名单”这类教务功能——在自助产品里，那些由用户自己完成。</span>
+            <span>这里没有“课程审批”“学生名单”这类教务功能——学习、选课、问答都由用户在学习端自助完成。</span>
           </div>
         </section>
       </div>

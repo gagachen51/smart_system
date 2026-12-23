@@ -137,3 +137,141 @@ def test_admin_can_manage_official_courses_but_student_cannot(client, ctx, admin
         json={"code": "BAD101", "name": "越权课程", "term": "2026 秋", "visibility": "public"},
     )
     assert denied.status_code == 403
+
+
+def test_admin_knowledge_models_and_system_snapshots(client, ctx, admin):
+    ctx.create_account("t1", PASSWORD, role="teacher", display_name="教师一")
+    headers = login(client, "admin1")
+
+    course = client.post(
+        "/api/courses",
+        headers=headers,
+        json={"code": "OPS201", "name": "运维课程", "term": "2026 秋", "visibility": "public"},
+    )
+    assert course.status_code == 201, course.text
+
+    teacher_headers = login(client, "t1")
+    provider = client.post(
+        "/api/settings/providers",
+        headers=teacher_headers,
+        json={
+            "name": "我的对话服务",
+            "kind": "chat",
+            "base_url": "https://user:secret@api.example.com/v1?key=leak",
+            "api_key": "sk-super-secret-key",
+            "model": "demo-chat",
+            "is_default": True,
+        },
+    )
+    assert provider.status_code == 201, provider.text
+
+    headers = login(client, "admin1")
+    knowledge = client.get("/api/admin/knowledge", headers=headers)
+    assert knowledge.status_code == 200, knowledge.text
+    data = knowledge.json()["data"]
+    assert data["courses"][0]["code"] == "OPS201"
+    assert data["courses"][0]["published_documents"] == 0
+    assert data["custom_courses"] == []
+    for key in (
+        "documents_by_status",
+        "chunks_total",
+        "published_chunks",
+        "embedded_document_chunks",
+        "embedded_custom_chunks",
+        "custom_course_total",
+    ):
+        assert key in data
+
+    models = client.get("/api/admin/models", headers=headers)
+    assert models.status_code == 200, models.text
+    snapshot = models.json()["data"]
+    assert snapshot["by_kind"]["chat"] == {"providers": 1, "accounts": 1}
+    item = snapshot["providers"][0]
+    assert item["owner_id"] == "t1"
+    assert item["base_url"] == "https://api.example.com/v1"
+    raw = models.text
+    assert "sk-super-secret-key" not in raw
+    assert "secret@" not in raw
+    assert "key=leak" not in raw
+
+    system = client.get("/api/admin/system", headers=headers)
+    assert system.status_code == 200, system.text
+    info = system.json()["data"]
+    assert info["db"]["schema_versions"]["app"] >= 7
+    assert info["db"]["size_bytes"] > 0
+    assert info["vector_store"]["mode"] in {"embedded", "remote"}
+    assert info["retrieval"]["top_k"] >= 1
+
+    teacher_headers = login(client, "t1")
+    for path in ("/api/admin/knowledge", "/api/admin/models", "/api/admin/system"):
+        denied = client.get(path, headers=teacher_headers)
+        assert denied.status_code == 403, denied.text
+
+
+def test_admin_knowledge_models_and_system_snapshots(client, ctx, admin):
+    ctx.create_account("t1", PASSWORD, role="teacher", display_name="教师一")
+    headers = login(client, "admin1")
+
+    course = client.post(
+        "/api/courses",
+        headers=headers,
+        json={"code": "OPS201", "name": "运维课程", "term": "2026 秋", "visibility": "public"},
+    )
+    assert course.status_code == 201, course.text
+
+    teacher_headers = login(client, "t1")
+    provider = client.post(
+        "/api/settings/providers",
+        headers=teacher_headers,
+        json={
+            "name": "我的对话服务",
+            "kind": "chat",
+            "base_url": "https://user:secret@api.example.com/v1?key=leak",
+            "api_key": "sk-super-secret-key",
+            "model": "demo-chat",
+            "is_default": True,
+        },
+    )
+    assert provider.status_code == 201, provider.text
+
+    headers = login(client, "admin1")
+    knowledge = client.get("/api/admin/knowledge", headers=headers)
+    assert knowledge.status_code == 200, knowledge.text
+    data = knowledge.json()["data"]
+    assert data["courses"][0]["code"] == "OPS201"
+    assert data["courses"][0]["published_documents"] == 0
+    assert data["custom_courses"] == []
+    for key in (
+        "documents_by_status",
+        "chunks_total",
+        "published_chunks",
+        "embedded_document_chunks",
+        "embedded_custom_chunks",
+        "custom_course_total",
+    ):
+        assert key in data
+
+    models = client.get("/api/admin/models", headers=headers)
+    assert models.status_code == 200, models.text
+    snapshot = models.json()["data"]
+    assert snapshot["by_kind"]["chat"] == {"providers": 1, "accounts": 1}
+    item = snapshot["providers"][0]
+    assert item["owner_id"] == "t1"
+    assert item["base_url"] == "https://api.example.com/v1"
+    raw = models.text
+    assert "sk-super-secret-key" not in raw
+    assert "secret@" not in raw
+    assert "key=leak" not in raw
+
+    system = client.get("/api/admin/system", headers=headers)
+    assert system.status_code == 200, system.text
+    info = system.json()["data"]
+    assert info["db"]["schema_versions"]["app"] >= 7
+    assert info["db"]["size_bytes"] > 0
+    assert info["vector_store"]["mode"] in {"embedded", "remote"}
+    assert info["retrieval"]["top_k"] >= 1
+
+    teacher_headers = login(client, "t1")
+    for path in ("/api/admin/knowledge", "/api/admin/models", "/api/admin/system"):
+        denied = client.get(path, headers=teacher_headers)
+        assert denied.status_code == 403, denied.text

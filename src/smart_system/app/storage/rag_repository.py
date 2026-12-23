@@ -821,3 +821,149 @@ class _RagRepository:
         sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
         params.append(int(limit))
         return self.connection.execute(sql, params).fetchall()
+
+    # ------------------------------------------------------------------
+    # Operations console: knowledge base, model providers, system info
+    # ------------------------------------------------------------------
+    def admin_knowledge_snapshot(self) -> dict[str, Any]:
+        def scalar(sql: str, params: tuple[Any, ...] = ()) -> int:
+            row = self.connection.execute(sql, params).fetchone()
+            return int(row[0]) if row else 0
+
+        statuses = {
+            row["status"]: int(row["c"])
+            for row in self.connection.execute(
+                "SELECT status, COUNT(*) AS c FROM documents GROUP BY status"
+            )
+        }
+        courses = [
+            {
+                "id": int(row["id"]),
+                "code": row["code"],
+                "name": row["name"],
+                "term": row["term"],
+                "visibility": row["visibility"],
+                "documents": int(row["documents"]),
+                "published_documents": int(row["published_documents"]),
+                "chunks": int(row["chunks"]),
+                "students": int(row["students"]),
+                "teachers": int(row["teachers"]),
+            }
+            for row in self.connection.execute(
+                """
+                SELECT c.id, c.code, c.name, c.term, c.visibility,
+                       (SELECT COUNT(*) FROM documents d WHERE d.course_id = c.id) AS documents,
+                       (SELECT COUNT(*) FROM documents d
+                         WHERE d.course_id = c.id AND d.status = 'published') AS published_documents,
+                       (SELECT COUNT(*) FROM chunks ch
+                          JOIN documents d ON d.id = ch.document_id
+                         WHERE d.course_id = c.id AND d.status = 'published') AS chunks,
+                       (SELECT COUNT(*) FROM course_members m
+                         WHERE m.course_id = c.id AND m.relation = 'student') AS students,
+                       (SELECT COUNT(*) FROM course_members m
+                         WHERE m.course_id = c.id AND m.relation = 'teacher') AS teachers
+                FROM courses c
+                ORDER BY c.id
+                """
+            )
+        ]
+        custom_courses = [
+            {
+                "id": int(row["id"]),
+                "name": row["name"],
+                "owner_id": row["account_id"],
+                "owner_name": row["display_name"] or row["account_id"],
+                "chunks": int(row["chunks"]),
+                "updated_at": row["updated_at"],
+            }
+            for row in self.connection.execute(
+                """
+                SELECT uc.id, uc.name, uc.account_id, uc.updated_at,
+                       p.display_name AS display_name,
+                       (SELECT COUNT(*) FROM user_course_chunks ucc
+                         WHERE ucc.user_course_id = uc.id) AS chunks
+                FROM user_courses uc
+                LEFT JOIN account_profiles p ON p.account_id = uc.account_id
+                ORDER BY uc.updated_at DESC, uc.id DESC
+                LIMIT 30
+                """
+            )
+        ]
+        return {
+            "documents_by_status": statuses,
+            "chunks_total": scalar("SELECT COUNT(*) FROM chunks"),
+            "published_chunks": scalar(
+                "SELECT COUNT(*) FROM chunks ch JOIN documents d ON d.id = ch.document_id "
+                "WHERE d.status = 'published'"
+            ),
+            "note_chunks": scalar("SELECT COUNT(*) FROM note_chunks"),
+            "custom_chunks": scalar("SELECT COUNT(*) FROM user_course_chunks"),
+            "embedded_document_chunks": scalar(
+                "SELECT COUNT(*) FROM embedding_index WHERE source_type = 'document'"
+            ),
+            "embedded_note_chunks": scalar(
+                "SELECT COUNT(*) FROM embedding_index WHERE source_type = 'note'"
+            ),
+            "embedded_custom_chunks": scalar(
+                "SELECT COUNT(*) FROM embedding_index WHERE source_type = 'custom'"
+            ),
+            "custom_course_total": scalar("SELECT COUNT(*) FROM user_courses"),
+            "courses": courses,
+            "custom_courses": custom_courses,
+        }
+
+    def admin_models_snapshot(self) -> dict[str, Any]:
+        by_kind: dict[str, dict[str, int]] = {}
+        for row in self.connection.execute(
+            "SELECT kind, COUNT(*) AS providers, COUNT(DISTINCT owner_id) AS accounts "
+            "FROM model_providers GROUP BY kind"
+        ):
+            by_kind[row["kind"]] = {
+                "providers": int(row["providers"]),
+                "accounts": int(row["accounts"]),
+            }
+        providers = [
+            {
+                "id": int(row["id"]),
+                "owner_id": row["owner_id"],
+                "owner_name": row["owner_name"] or row["owner_id"],
+                "name": row["name"],
+                "kind": row["kind"],
+                "provider_type": row["provider_type"],
+                "base_url": row["base_url"],
+                "model": row["model"],
+                "is_default": bool(row["is_default"]),
+                "updated_at": row["updated_at"],
+            }
+            for row in self.connection.execute(
+                """
+                SELECT p.id, p.owner_id, p.name, p.kind, p.provider_type, p.base_url,
+                       p.model, p.is_default, p.updated_at,
+                       pr.display_name AS owner_name
+                FROM model_providers p
+                LEFT JOIN account_profiles pr ON pr.account_id = p.owner_id
+                ORDER BY p.owner_id, p.kind, p.is_default DESC, p.id
+                """
+            )
+        ]
+        return {"by_kind": by_kind, "providers": providers}
+
+    def admin_system_snapshot(self) -> dict[str, Any]:
+        conn = self.connection
+        page_count = int(conn.execute("PRAGMA page_count").fetchone()[0])
+        page_size = int(conn.execute("PRAGMA page_size").fetchone()[0])
+        schema = {
+            row["component"]: int(row["version"])
+            for row in conn.execute(
+                "SELECT component, MAX(version) AS version FROM schema_migrations GROUP BY component"
+            )
+        }
+        try:
+            journal_mode = str(conn.execute("PRAGMA journal_mode").fetchone()[0])
+        except Exception:
+            journal_mode = ""
+        return {
+            "db_size_bytes": page_count * page_size,
+            "schema_versions": schema,
+            "journal_mode": journal_mode,
+        }
