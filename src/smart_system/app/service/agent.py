@@ -19,11 +19,26 @@ class AgentService:
     def __init__(self, ctx: Any) -> None:
         self.ctx = ctx
 
-    def prepare(self, account_id: str, conversation_id: int, content: str, *, ip: str = "") -> dict[str, Any]:
+    def prepare(
+        self,
+        account_id: str,
+        conversation_id: int,
+        content: str,
+        *,
+        ip: str = "",
+        attachment_ids: list[int] | None = None,
+    ) -> dict[str, Any]:
         now = self.ctx.clock.now()
         try:
             with self.ctx.engine(write=True) as engine:
-                return engine.prepare_chat(account_id, conversation_id, content, now=now, ip=ip)
+                return engine.prepare_chat(
+                    account_id,
+                    conversation_id,
+                    content,
+                    now=now,
+                    ip=ip,
+                    attachment_ids=attachment_ids or [],
+                )
         except ModelCallError as exc:
             raise ValidationFailed(f"模型服务调用失败：{exc}", rule="MODEL-01") from exc
 

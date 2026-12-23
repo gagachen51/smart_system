@@ -120,6 +120,7 @@ class ChatIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content: str = Field(min_length=1, max_length=2000)
+    attachment_ids: list[int] = Field(default_factory=list, max_length=24)
 
 
 class TimetableBatchIn(BaseModel):

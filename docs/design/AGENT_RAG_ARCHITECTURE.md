@@ -1,4 +1,4 @@
-# 课程 Agent 与 RAG 架构（app v9）
+# 课程 Agent 与 RAG 架构（app v10）
 
 ## 1. 产品定位
 
@@ -11,6 +11,7 @@
   - 来自课表的课程（已导入课表后自动识别，可一键加入课程库并选入 Agent）。
 - **我的课程库**：统一展示官方课程、自定义课程与课表识别课程；自定义课程内容自动切片并写入向量索引，加入 Agent 后参与检索，引用标注 `我的课程 · <课程名>`。
 - **个人资料**：Agent 内还可追加笔记 / 补充材料，检索时与课程资料一起生效，引用标注 `我的资料`。
+- **对话附件（聊天框上传）**：主页输入框可直接上传 PDF / Word(.docx) / PPT(.pptx) / Excel(.xlsx) / TXT / MD / CSV 以及 MP3 / WAV / M4A / MP4 等音视频（≤50MB，单会话最多 12 个）。附件解析或本地 whisper 转写后切片，作为**当前会话**的临时资料参与检索与回答，引用卡片标注「对话附件」；跨会话不可见，删除附件或会话即失效。
 - **课表与智能导入**：支持课表图片（本地 OCR 重建表格，视觉模型增强）、Excel（xlsx）、CSV / TXT / MD / JSON 与粘贴文本 / 表格；先返回识别预览，用户确认后批量入库。
 - **校历与作息配置**：用户在任何导入方式（图片 / Excel / 文本 / 手动添加）之外，都可以在「我的课表 → 校历与作息」独立配置：第一周开始日期、学期总周数、周次校准偏移；每天节数、第一节课时间、每节课时长、课间休息、午休位置与时长。系统据此计算当前第几周、过滤单双周/起止周，并自动生成每节课的上下课时间。
 - **首次使用新手导览**：新账号首次进入主界面自动显示 11 步导览（高亮真实界面元素并自动打开对应弹窗），可跳过当前步骤或一键跳过全部；完成/跳过状态按账号保存，熟练用户不再被重复打扰；侧栏「新手指引」可随时重看。
@@ -53,16 +54,22 @@ RagEngine (app/domain/engine/rag.py)
 
 1. 保存用户消息；若命中课表意图且 Agent 启用课表 → `timetable` 工具直接查询（按 `weekday` 过滤，可按课程名过滤），生成格式化回答。
 2. 否则进入 RAG：
-   - 候选集 = Agent 所选官方课程的已发布切片 + Agent 个人资料切片 + Agent 所选自定义课程切片。
-   - Embedding 服务签名 `p<provider_id>:<model>`；缺失或签名变化时批量向量化并写入 Qdrant，同时记录 `embedding_index(source_type, source_id, signature, dim)`；`source_type` 支持 `document / note / custom`。
-   - 稠密检索：Qdrant cosine 查询，过滤条件限定为当前 Agent：官方课程 `source_type=document & course_id in [...]`、个人资料 `source_type=note & workspace_id=...`、自定义课程 `source_type=custom & user_course_id in [...]`。
+   - 候选集 = Agent 所选官方课程的已发布切片 + Agent 个人资料切片 + Agent 所选自定义课程切片 + **当前会话的对话附件切片**（`conversation_attachments` / `attachment_chunks`，按 `conversation_id` 隔离）。
+   - Embedding 服务签名 `p<provider_id>:<model>`；缺失或签名变化时批量向量化并写入 Qdrant，同时记录 `embedding_index(source_type, source_id, signature, dim)`；`source_type` 支持 `document / note / custom / attachment`。
+   - 稠密检索：Qdrant cosine 查询，过滤条件限定为当前 Agent：官方课程 `source_type=document & course_id in [...]`、个人资料 `source_type=note & workspace_id=...`、自定义课程 `source_type=custom & user_course_id in [...]`、对话附件 `source_type=attachment & conversation_id=当前会话`。
    - 关键词检索：对候选集计算 BM25（中文 bigram + 英文词）。
    - 融合：RRF + 归一化相关度 `0.6*cosine + 0.4*(0.55*bm25_norm + 0.45*overlap)`。
    - 证据门控：最高相关度 < 0.16 时拒答（`mode=refused`），不调用生成模型。
    - 可选重排：配置 `rerank` 服务时对候选片段重排并取 Top-K（`SMART_SYSTEM_RETRIEVAL_TOP_K`，默认 5）。
-3. 组装系统提示词 + 最近 10 条会话历史 + 带编号的参考资料（官方课程 / 我的课程 / 个人资料），调用流式对话模型；提示词要求仅基于资料、用 `[n]` 引用、支持跨课程综合、资料不足需说明。
-4. SSE 事件：`meta`（模式、引用、Agent、工具元数据）→ 多个 `delta`（文本增量）→ `done`（消息 ID、标题、引用、追问建议）。生成结束后写入 `messages` 与 `message_citations`。
+3. 组装系统提示词 + 最近 10 条会话历史 + 带编号的参考资料（官方课程 / 我的课程 / 个人资料 / 对话附件），调用流式对话模型；提示词要求仅基于资料、用 `[n]` 引用、支持跨课程综合、资料不足需说明。
+4. SSE 事件：`meta`（模式、引用、Agent、工具元数据）→ 多个 `delta`（文本增量）→ `done`（消息 ID、标题、引用、追问建议）。生成结束后写入 `messages` 与 `message_citations`（含 `attachment_chunk_id`）。
 5. 对话模型调用失败时保存错误提示并标记 `mode=error`，不编造答案。
+
+### 对话附件解析与转写
+
+- 上传走 `POST /api/conversations/{id}/attachments`：先在只读事务中校验会话归属、文件大小（≤50MB）与数量（≤12 个），再在事务外解析/转写（避免长时间占用 SQLite 写锁），最后写入 `conversation_attachments` 与 `attachment_chunks` 并尝试立即向量化（失败则下次检索懒索引）。
+- 文档解析（`integrations/file_parser.py`）：`docx`（python-docx：标题 `##`、段落、表格行 `|` 拼接）、`pdf`（pypdf 按页 `[第 N 页]`，无文字页用嵌入图片走 RapidOCR）、`pptx`（python-pptx：文本框、表格、备注，按 `[幻灯片 N]`）、`xlsx`（openpyxl 只读模式，多工作表前 2000 行）、`csv/tsv`（自动嗅探分隔符与编码）、`txt/md/json/html`（UTF-8 / UTF-16 BOM / GB18030）。
+- 音视频：`faster-whisper` 本地转写（CPU int8、beam=2，默认 `small` 模型，模型缓存 `var/models/whisper`，`SMART_SYSTEM_ASR_MODEL` / `SMART_SYSTEM_ASR_MODEL_DIR` 可配，首次下载自动走 `hf-mirror.com`）；输出 `[mm:ss] 文本` 分段，视频直接读取音轨；模型不可用或未识别到语音时返回 422 与可读原因，不保存半成品。
 
 ## 5. 校历、作息与课表智能解析
 
@@ -86,7 +93,7 @@ RagEngine (app/domain/engine/rag.py)
   - 校历/作息问答支持：现在第几周、什么时候开学、午休多久、一节课多久、第X节几点、一天几节课、几点上课/下课、完整作息时间表；
   - 未配置校历或作息时，日查询仍返回按星期匹配的课程，但会明确提示“未按周次过滤/未补齐时间”，并给出到「我的课表 → 校历与作息」设置的引导。
 
-## 6. 数据模型（APP_V9）
+## 6. 数据模型（APP_V10）
 
 | 表 | 用途 |
 |---|---|
@@ -95,8 +102,10 @@ RagEngine (app/domain/engine/rag.py)
 | `user_courses` / `user_course_chunks` | 我的自定义课程与内容切片（按账号隔离） |
 | `workspace_custom_courses` | Agent 与自定义课程关联（多对多） |
 | `workspace_notes` / `note_chunks` | Agent 个人资料及切片 |
-| `embedding_index` | 向量索引签名/维度，支持 `document / note / custom` |
-| `conversations` / `messages` / `message_citations` | 会话、消息与引用（含 `custom_chunk_id`） |
+| `embedding_index` | 向量索引签名/维度，支持 `document / note / custom / attachment` |
+| `conversations` / `messages` / `message_citations` | 会话、消息与引用（含 `custom_chunk_id`、`attachment_chunk_id`） |
+| `conversation_attachments` | 对话附件：会话、账号、文件名、类型、大小、状态、字符数、切片数、详情 JSON（页数/时长/语言等）、时间 |
+| `attachment_chunks` | 对话附件切片：附件、账号、会话、切片序号、文本 |
 | `timetable_entries` | 结构化课表（星期、节次、时间、地点、教师、周次） |
 | `academic_terms` | 校历：学期名称、第一周开始日期、总周数、周次校准偏移（每账号一条当前学期） |
 | `bell_schedules` | 作息时间：每天节数、第一节时间、每节时长、课间、午休位置/时长、生成的每节起止时间（每账号一条当前作息） |
@@ -148,6 +157,9 @@ Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 
 | POST | `/quizzes/generate` | 生成基于 Agent 课程资料的单选自测（题目不含答案） |
 | GET | `/quizzes` | 我的测验历史与最近/最佳得分 |
 | POST | `/quizzes/{id}/submit` | 提交答案，服务端判分并返回解析与出处 |
+| POST | `/conversations/{id}/attachments` | 上传对话附件（PDF/Word/PPT/Excel/TXT/音视频，≤50MB，解析/转写后切片入会话检索） |
+| GET | `/conversations/{id}/attachments` | 列出当前会话附件（含类型、切片数、时长/语言等详情） |
+| DELETE | `/conversations/{id}/attachments/{attachment_id}` | 删除附件并清理向量索引 |
 | GET | `/quizzes/wrongs` | 错题本（按题干去重聚合历次错题） |
 | POST | `/onboarding/complete` | 标记导览完成或跳过（写审计；之后不再自动弹出） |
 | POST | `/timetable`、PUT/DELETE `/timetable/{id}` | 单条课表增改删 |

@@ -453,6 +453,57 @@ _APP_V9 = (
     "CREATE INDEX IF NOT EXISTS ix_quiz_attempts_account ON quiz_attempts(account_id, quiz_id, id)",
 )
 
+# v10：对话附件（主页聊天框上传 Word / PDF / PPT / Excel / TXT / 音视频，自动解析转写后
+# 作为会话级临时资料参与检索与引用；向量索引表扩展 source_type='attachment'）。
+_APP_V10 = (
+    """
+    CREATE TABLE IF NOT EXISTS conversation_attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        filename TEXT NOT NULL CHECK (length(trim(filename)) > 0),
+        kind TEXT NOT NULL DEFAULT 'text',
+        mime TEXT NOT NULL DEFAULT '',
+        size INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'ready' CHECK (status IN ('ready', 'failed')),
+        text_chars INTEGER NOT NULL DEFAULT 0,
+        chunk_count INTEGER NOT NULL DEFAULT 0,
+        error TEXT NOT NULL DEFAULT '',
+        detail_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_conversation_attachments_conversation "
+    "ON conversation_attachments(conversation_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS attachment_chunks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        attachment_id INTEGER NOT NULL REFERENCES conversation_attachments(id) ON DELETE CASCADE,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL DEFAULT 0,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_attachment_chunks_conversation ON attachment_chunks(conversation_id, id)",
+    "ALTER TABLE embedding_index RENAME TO embedding_index_v9",
+    """
+    CREATE TABLE embedding_index (
+        source_type TEXT NOT NULL CHECK (source_type IN ('document', 'note', 'custom', 'attachment')),
+        source_id INTEGER NOT NULL,
+        signature TEXT NOT NULL,
+        dim INTEGER NOT NULL CHECK (dim > 0),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (source_type, source_id)
+    )
+    """,
+    "INSERT INTO embedding_index (source_type, source_id, signature, dim, updated_at) "
+    "SELECT source_type, source_id, signature, dim, updated_at FROM embedding_index_v9",
+    "DROP TABLE embedding_index_v9",
+    "ALTER TABLE message_citations ADD COLUMN attachment_chunk_id INTEGER",
+)
+
 APP_MIGRATIONS = (
     Migration("app", 1, "course_catalog", _APP_V1),
     Migration("app", 2, "course_content_and_qa", _APP_V2),
@@ -463,5 +514,6 @@ APP_MIGRATIONS = (
     Migration("app", 7, "onboarding_tour_state", _APP_V7),
     Migration("app", 8, "platform_defaults_and_course_invites", _APP_V8),
     Migration("app", 9, "question_gaps_and_quizzes", _APP_V9),
+    Migration("app", 10, "conversation_attachments", _APP_V10),
 )
 MIGRATIONS = (*CORE_MIGRATIONS, *APP_MIGRATIONS)

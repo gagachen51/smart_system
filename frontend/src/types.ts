@@ -58,10 +58,11 @@ export interface Workspace {
 
 export interface Citation {
   id?: number;
-  source_type: 'document' | 'note' | 'custom';
+  source_type: 'document' | 'note' | 'custom' | 'attachment';
   chunk_id: number | null;
   note_chunk_id: number | null;
   custom_chunk_id?: number | null;
+  attachment_chunk_id?: number | null;
   document_id: number | null;
   course_id: number | null;
   course_name: string;
@@ -71,12 +72,34 @@ export interface Citation {
   rank: number;
 }
 
+export interface Attachment {
+  id: number;
+  conversation_id: number;
+  filename: string;
+  kind: string;
+  mime: string;
+  size: number;
+  status: string;
+  text_chars: number;
+  chunk_count: number;
+  error: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface MessageAttachmentRef {
+  id?: number;
+  filename: string;
+  kind: string;
+}
+
 export interface ChatMessage {
   id: number | string;
   role: Role;
   content: string;
   mode?: string;
   meta?: Record<string, unknown>;
+  attachments?: MessageAttachmentRef[];
   citations?: Citation[];
   created_at?: string;
   streaming?: boolean;

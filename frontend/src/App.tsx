@@ -12,6 +12,7 @@ import {
   Copy,
   Edit3,
   FileText,
+  Film,
   Flag,
   FolderKanban,
   GraduationCap,
@@ -21,16 +22,21 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Music2,
+  Paperclip,
   Plus,
+  Presentation,
   Search,
   Settings,
   Sparkles,
   Square,
+  Table2,
   Trash2,
+  UploadCloud,
   UserRound,
   X,
 } from 'lucide-react';
-import { api, ApiError, setCsrf, setUnauthorizedHandler, streamChat } from './api';
+import { api, ApiError, apiUpload, setCsrf, setUnauthorizedHandler, streamChat } from './api';
 import CourseLibraryModal from './CourseLibraryModal';
 import AdminConsole from './AdminConsole';
 import GapModal from './GapModal';
@@ -41,7 +47,7 @@ import SettingsModal from './SettingsModal';
 import TeachingModal from './TeachingModal';
 import TimetableModal from './TimetableModal';
 import WorkspaceModal from './WorkspaceModal';
-import type { AgentStatus, ChatMessage, Conversation, OnboardingState, User, Workspace } from './types';
+import type { AgentStatus, Attachment, ChatMessage, Conversation, MessageAttachmentRef, OnboardingState, User, Workspace } from './types';
 
 const MODE_LABEL: Record<string, string> = {
   rag: '课程知识库',
@@ -51,6 +57,42 @@ const MODE_LABEL: Record<string, string> = {
   error: '生成异常',
   extractive: '检索摘录',
 };
+
+const ATTACHMENT_ACCEPT =
+  '.pdf,.docx,.pptx,.xlsx,.xlsm,.csv,.tsv,.txt,.md,.markdown,.json,.log,.xml,.yaml,.yml,.html,.htm,.mp3,.wav,.m4a,.ogg,.flac,.aac,.mp4,.m4v,.mov,.webm,.mkv';
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+function attachmentIcon(kind: string) {
+  if (kind === 'audio') return <Music2 size={13} />;
+  if (kind === 'video') return <Film size={13} />;
+  if (kind === 'xlsx' || kind === 'csv') return <Table2 size={13} />;
+  if (kind === 'pptx') return <Presentation size={13} />;
+  return <FileText size={13} />;
+}
+
+function formatBytes(size: number): string {
+  if (!size && size !== 0) return '';
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`;
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function attachmentSummary(attachment: Pick<Attachment, 'kind' | 'chunk_count'>): string {
+  const kindLabel =
+    { audio: '音频转写', video: '视频转写', pdf: 'PDF', docx: 'Word', pptx: 'PPT', xlsx: 'Excel', csv: 'CSV', text: '文本' }[
+      attachment.kind
+    ] || attachment.kind;
+  return `${kindLabel} · ${attachment.chunk_count || 1} 段`;
+}
+
+function messageAttachmentRefs(message: ChatMessage): MessageAttachmentRef[] {
+  if (message.attachments && message.attachments.length > 0) return message.attachments;
+  const fromMeta = message.meta?.attachments;
+  if (Array.isArray(fromMeta)) {
+    return fromMeta.filter((item): item is MessageAttachmentRef => !!item && typeof item === 'object' && 'filename' in item);
+  }
+  return [];
+}
 
 function Toast({ toast }: { toast: { message: string; error?: boolean } | null }) {
   return (
@@ -420,6 +462,9 @@ function ChatApp({
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const [dragOver, setDragOver] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -443,6 +488,12 @@ function ChatApp({
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const activeConvRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    activeConvRef.current = activeConvId;
+  }, [activeConvId]);
 
   const activeWorkspace = useMemo(
     () => workspaces.find((w) => w.id === activeWsId) || null,
@@ -532,6 +583,7 @@ function ChatApp({
     window.localStorage.setItem('smart_active_workspace', String(id));
     setActiveConvId(null);
     setMessages([]);
+    setAttachments([]);
     setSidebarOpen(false);
     setWsMenuOpen(false);
   };
@@ -545,9 +597,13 @@ function ChatApp({
     if (conv.workspace_id !== activeWsId) setActiveWsId(conv.workspace_id);
     setSidebarOpen(false);
     setLoadingMessages(true);
+    setAttachments([]);
     try {
-      const data = await api<{ messages: ChatMessage[] }>(`/conversations/${conv.id}/messages`);
+      const data = await api<{ messages: ChatMessage[]; attachments?: Attachment[] }>(
+        `/conversations/${conv.id}/messages`,
+      );
       setMessages(data.messages);
+      setAttachments(data.attachments || []);
     } catch (err: any) {
       showToast(err.message || '加载会话失败', true);
     } finally {
@@ -562,11 +618,81 @@ function ChatApp({
     }
     setActiveConvId(null);
     setMessages([]);
+    setAttachments([]);
     setSidebarOpen(false);
   };
 
+  const ensureConversation = async (): Promise<number | null> => {
+    if (activeConvId) return activeConvId;
+    if (!activeWsId) {
+      showToast('请先新建或选择一个 Agent', true);
+      return null;
+    }
+    const conv = await api<Conversation>('/conversations', {
+      method: 'POST',
+      body: { workspace_id: activeWsId },
+    });
+    activeConvRef.current = conv.id;
+    setActiveConvId(conv.id);
+    await refreshConversations().catch(() => undefined);
+    return conv.id;
+  };
+
+  const uploadFiles = async (files: File[]) => {
+    if (!files.length) return;
+    const accepted: File[] = [];
+    for (const file of files) {
+      if (file.size > MAX_UPLOAD_BYTES) {
+        showToast(`「${file.name}」超过 50MB 上限，未上传`, true);
+      } else {
+        accepted.push(file);
+      }
+    }
+    if (!accepted.length) return;
+    let convId = activeConvId;
+    if (!convId) {
+      try {
+        convId = await ensureConversation();
+      } catch (err: any) {
+        showToast(err.message || '创建对话失败，请稍后重试', true);
+        return;
+      }
+      if (!convId) return;
+    }
+    setUploadingCount((count) => count + accepted.length);
+    for (const file of accepted) {
+      try {
+        const form = new FormData();
+        form.append('file', file, file.name);
+        const uploaded = await apiUpload<Attachment>(`/conversations/${convId}/attachments`, form);
+        if (activeConvRef.current === convId) {
+          setAttachments((prev) => [...prev, uploaded]);
+        }
+        const transcribeHint =
+          uploaded.kind === 'audio' || uploaded.kind === 'video' ? '，已完成语音转写' : '';
+        showToast(`「${uploaded.filename}」已解析${transcribeHint}，可以直接向它提问`);
+      } catch (err: any) {
+        showToast(err.message || `「${file.name}」上传失败`, true);
+      } finally {
+        setUploadingCount((count) => Math.max(0, count - 1));
+      }
+    }
+  };
+
+  const removeAttachment = async (attachmentId: number) => {
+    if (!activeConvId) return;
+    try {
+      await api(`/conversations/${activeConvId}/attachments/${attachmentId}`, { method: 'DELETE' });
+      setAttachments((prev) => prev.filter((item) => item.id !== attachmentId));
+    } catch (err: any) {
+      showToast(err.message || '删除附件失败，请稍后重试', true);
+    }
+  };
+
   const send = async (raw?: string) => {
-    const content = (raw ?? input).trim();
+    const typed = (raw ?? input).trim();
+    const fallback = attachments.length > 0 ? '请总结这些附件的主要内容与关键知识点。' : '';
+    const content = typed || fallback;
     if (!content || sending) return;
     if (!activeWsId) {
       showToast('请先新建或选择一个 Agent', true);
@@ -579,6 +705,12 @@ function ChatApp({
     const assistantId = 'stream-' + Date.now();
     let convId = activeConvId;
     let pushed = false;
+    const sentAttachments: MessageAttachmentRef[] = attachments.map((item) => ({
+      id: item.id,
+      filename: item.filename,
+      kind: item.kind,
+    }));
+    const sentAttachmentIds = sentAttachments.map((item) => item.id as number);
     try {
       if (!convId) {
         const conv = await api<Conversation>('/conversations', {
@@ -586,9 +718,15 @@ function ChatApp({
           body: { workspace_id: activeWsId },
         });
         convId = conv.id;
+        activeConvRef.current = conv.id;
         setActiveConvId(conv.id);
       }
-      const userMessage: ChatMessage = { id: 'user-' + Date.now(), role: 'user', content };
+      const userMessage: ChatMessage = {
+        id: 'user-' + Date.now(),
+        role: 'user',
+        content,
+        attachments: sentAttachments,
+      };
       setMessages((prev) => [
         ...prev,
         userMessage,
@@ -635,6 +773,7 @@ function ChatApp({
           onError: (message) => showToast(message, true),
         },
         controller.signal,
+        sentAttachmentIds,
       );
       if (controller.signal.aborted) {
         setMessages((prev) =>
@@ -1189,7 +1328,18 @@ function ChatApp({
                   transition={{ duration: 0.22 }}
                 >
                   {message.role === 'user' ? (
-                    <div className="user-bubble">{message.content}</div>
+                    <div className="user-turn">
+                      <div className="user-bubble">{message.content}</div>
+                      {messageAttachmentRefs(message).length > 0 && (
+                        <div className="user-attachments">
+                          {messageAttachmentRefs(message).map((item, itemIndex) => (
+                            <span key={`${message.id}-att-${itemIndex}`} className="user-attach-chip">
+                              {attachmentIcon(item.kind)} {item.filename}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <div className="assistant-block">
                       <div className="assistant-avatar">
@@ -1234,7 +1384,9 @@ function ChatApp({
                                         ? '我的资料'
                                         : citation.source_type === 'custom'
                                           ? `我的课程 · ${citation.course_name || '自定义课程'}`
-                                          : citation.course_name || '课程资料'}
+                                          : citation.source_type === 'attachment'
+                                            ? '对话附件'
+                                            : citation.course_name || '课程资料'}
                                     </span>
                                     <span className="cite-score">相关度 {Number(citation.score).toFixed(2)}</span>
                                   </div>
@@ -1290,8 +1442,92 @@ function ChatApp({
           )}
         </section>
 
-        <footer className="composer-wrap" data-tour="composer">
+        <footer
+          className={'composer-wrap' + (dragOver ? ' drag-over' : '')}
+          data-tour="composer"
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('Files')) {
+              e.preventDefault();
+              setDragOver(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+            setDragOver(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            const files = Array.from(e.dataTransfer.files || []);
+            if (files.length) uploadFiles(files);
+          }}
+        >
+          {dragOver && (
+            <div className="composer-drop-hint">
+              <UploadCloud size={18} /> 松开即可上传 PDF / Word / PPT / Excel / 音频 / 视频，自动解析并用于回答
+            </div>
+          )}
+          {(attachments.length > 0 || uploadingCount > 0) && (
+            <div className="attachment-bar">
+              <span className="attachment-bar-label">
+                <Paperclip size={13} /> 本轮附件
+              </span>
+              {attachments.map((item) => (
+                <span
+                  key={item.id}
+                  className="attach-chip"
+                  title={`${item.filename} · ${attachmentSummary(item)}${
+                    item.size ? ' · ' + formatBytes(item.size) : ''
+                  }${item.status === 'failed' ? ' · ' + (item.error || '解析失败') : ''}`}
+                >
+                  <span className="attach-chip-icon">{attachmentIcon(item.kind)}</span>
+                  <span className="attach-chip-name">{item.filename}</span>
+                  <span className="attach-chip-meta">{attachmentSummary(item)}</span>
+                  <button
+                    type="button"
+                    className="attach-chip-remove"
+                    onClick={() => removeAttachment(item.id)}
+                    disabled={sending}
+                    aria-label={`移除附件 ${item.filename}`}
+                    title="移除该附件"
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+              {uploadingCount > 0 && (
+                <span className="attach-chip uploading">
+                  <Loader2 size={13} className="spin" />
+                  <span className="attach-chip-name">
+                    {uploadingCount} 个文件解析中{uploadingCount > 0 ? '（音视频会转写，稍等几秒）' : ''}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
           <div className="composer">
+            <button
+              type="button"
+              className="attach-btn"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={sending || uploadingCount > 0}
+              aria-label="上传文件"
+              title="上传 PDF / Word / PPT / Excel / TXT / 音频 / 视频（≤50MB）"
+            >
+              <Paperclip size={18} />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              accept={ATTACHMENT_ACCEPT}
+              onChange={(e) => {
+                const files = Array.from(e.target.files || []);
+                e.target.value = '';
+                if (files.length) uploadFiles(files);
+              }}
+            />
             <textarea
               ref={textareaRef}
               rows={1}
@@ -1304,9 +1540,11 @@ function ChatApp({
                 }
               }}
               placeholder={
-                (activeWorkspace?.courses?.length || 0) + (activeWorkspace?.custom_courses?.length || 0) > 0
-                  ? '向课程 Agent 提问，支持跨课程综合、引用溯源…'
-                  : '输入问题，或先到「配置 Agent」选择课程 / 补充资料…'
+                attachments.length > 0
+                  ? `已附加 ${attachments.length} 个文件，针对它们提问，或直接发送让 AI 总结…`
+                  : (activeWorkspace?.courses?.length || 0) + (activeWorkspace?.custom_courses?.length || 0) > 0
+                    ? '向课程 Agent 提问，支持跨课程综合、引用溯源，也可上传课件 / 录音…'
+                    : '输入问题，或先到「配置 Agent」选择课程 / 补充资料…'
               }
               maxLength={2000}
             />
@@ -1315,12 +1553,19 @@ function ChatApp({
                 <Square size={15} fill="currentColor" />
               </button>
             ) : (
-              <button className="send-btn" onClick={() => send()} disabled={!input.trim()} aria-label="发送">
+              <button
+                className="send-btn"
+                onClick={() => send()}
+                disabled={!input.trim() && attachments.length === 0}
+                aria-label="发送"
+              >
                 <ArrowUp size={18} />
               </button>
             )}
           </div>
-          <p className="composer-tip">Enter 发送 · Shift + Enter 换行 · 回答基于当前 Agent 的课程资料与个人资料，请核对引用原文</p>
+          <p className="composer-tip">
+            支持上传 PDF / Word / PPT / Excel / TXT / MD / MP3 / MP4（音视频自动转写），AI 会读懂附件并带引用作答 · Enter 发送 · Shift + Enter 换行
+          </p>
         </footer>
       </main>
 

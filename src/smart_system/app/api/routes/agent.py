@@ -13,7 +13,9 @@ from ....core.errors import ValidationFailed
 from ....core.http.deps import client_ip, get_session, read_engine, write_engine
 from ....core.http.responses import success
 from ...domain.engine.app_engine import AppEngine
+from ...integrations.file_parser import MAX_ATTACHMENT_BYTES
 from ...service.agent import AgentService
+from ...service.attachments import AttachmentService
 from ...service.timetable_import import MAX_IMPORT_BYTES, TimetableImportService
 from ..schemas_agent import (
     ChatIn,
@@ -484,6 +486,66 @@ def batch_timetable(
 
 
 # ---------------------------------------------------------------------------
+# Conversation attachments (files uploaded from the chat composer)
+# ---------------------------------------------------------------------------
+@router.post(
+    "/conversations/{conversation_id}/attachments",
+    status_code=201,
+    summary="Upload a chat attachment (PDF / Word / PPT / Excel / TXT / audio / video)",
+)
+def upload_conversation_attachment(
+    conversation_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    session: AuthSession = Depends(get_session),
+) -> JSONResponse:
+    try:
+        data = file.file.read(MAX_ATTACHMENT_BYTES + 1)
+    finally:
+        try:
+            file.file.close()
+        except Exception:
+            pass
+    service = AttachmentService(request.app.state.ctx)
+    result = service.upload(
+        session.account.id,
+        conversation_id,
+        filename=file.filename or "附件",
+        content_type=file.content_type or "",
+        data=data,
+        ip=client_ip(request),
+    )
+    return success(result, "附件已解析并加入当前对话", status_code=201)
+
+
+@router.get("/conversations/{conversation_id}/attachments", summary="List chat attachments of a conversation")
+def list_conversation_attachments(
+    conversation_id: int,
+    session: AuthSession = Depends(get_session),
+    engine: AppEngine = Depends(read_engine),
+) -> JSONResponse:
+    return success(engine.list_attachments(session.account.id, conversation_id))
+
+
+@router.delete("/conversations/{conversation_id}/attachments/{attachment_id}", summary="Delete a chat attachment")
+def delete_conversation_attachment(
+    conversation_id: int,
+    attachment_id: int,
+    request: Request,
+    session: AuthSession = Depends(get_session),
+    engine: AppEngine = Depends(write_engine),
+) -> JSONResponse:
+    engine.delete_attachment(
+        session.account.id,
+        conversation_id,
+        attachment_id,
+        now=datetime.now(),
+        ip=client_ip(request),
+    )
+    return success(None, "附件已删除")
+
+
+# ---------------------------------------------------------------------------
 # Conversations and chat streaming
 # ---------------------------------------------------------------------------
 @router.get("/conversations", summary="List my conversations")
@@ -553,7 +615,9 @@ def stream_message(
     ctx = request.app.state.ctx
     service = AgentService(ctx)
     ip = client_ip(request)
-    prepared = service.prepare(session.account.id, conversation_id, payload.content, ip=ip)
+    prepared = service.prepare(
+        session.account.id, conversation_id, payload.content, ip=ip, attachment_ids=payload.attachment_ids
+    )
     return StreamingResponse(
         service.stream(prepared, account_id=session.account.id, ip=ip),
         media_type="text/event-stream",

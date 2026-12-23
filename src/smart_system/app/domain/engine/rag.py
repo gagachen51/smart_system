@@ -45,6 +45,8 @@ MAX_CUSTOM_COURSE_NAME = 60
 MAX_CUSTOM_COURSE_SHORT = 40
 MAX_CUSTOM_COURSE_DESC = 300
 MAX_CUSTOM_COURSE_CHARS = 100_000
+MAX_ATTACHMENTS_PER_CONVERSATION = 12
+MAX_ATTACHMENT_CHUNKS = 400
 CURRENT_TOUR_VERSION = 1
 PROVIDER_KINDS = {"chat", "embedding", "rerank"}
 PROVIDER_TYPES = {"openai_compatible", "rerank_http"}
@@ -1222,7 +1224,174 @@ class RagEngine:
 
     def delete_conversation(self, account_id: str, conversation_id: int) -> None:
         self._owned_conversation(account_id, conversation_id)
+        attachment_chunk_ids = [
+            int(row["attachment_chunk_id"])
+            for row in self.repository.list_conversation_attachment_chunks(conversation_id)
+        ]
         self.repository.delete_conversation(conversation_id)
+        if attachment_chunk_ids:
+            self.repository.delete_embedding_index("attachment", attachment_chunk_ids)
+
+    # ------------------------------------------------------------------
+    # Conversation attachments (files uploaded from the chat composer)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _attachment_dict(row: Any) -> dict[str, Any]:
+        return {
+            "id": int(row["id"]),
+            "conversation_id": int(row["conversation_id"]),
+            "filename": row["filename"],
+            "kind": row["kind"],
+            "mime": row["mime"],
+            "size": int(row["size"]),
+            "status": row["status"],
+            "text_chars": int(row["text_chars"]),
+            "chunk_count": int(row["chunk_count"]),
+            "error": row["error"] or "",
+            "detail": _parse_extra(row["detail_json"]),
+            "created_at": row["created_at"],
+        }
+
+    def list_attachments(self, account_id: str, conversation_id: int) -> dict[str, Any]:
+        self._owned_conversation(account_id, conversation_id)
+        rows = self.repository.list_conversation_attachments(conversation_id)
+        return {"attachments": [self._attachment_dict(row) for row in rows]}
+
+    def ensure_attachment_quota(
+        self, account_id: str, conversation_id: int, size: int, *, max_bytes: int
+    ) -> None:
+        """Cheap pre-checks before the (possibly slow) parsing step."""
+
+        self._owned_conversation(account_id, conversation_id)
+        if size <= 0:
+            raise ValidationFailed("文件内容为空", rule="ATTACH-01")
+        if size > max_bytes:
+            raise ValidationFailed("文件超过 50MB 上限", rule="ATTACH-01")
+        count = self.repository.count_conversation_attachments(conversation_id)
+        if count >= MAX_ATTACHMENTS_PER_CONVERSATION:
+            raise ValidationFailed(
+                f"每个对话最多保留 {MAX_ATTACHMENTS_PER_CONVERSATION} 个附件，请先删除不需要的附件",
+                rule="ATTACH-02",
+            )
+
+    def save_attachment(
+        self,
+        account_id: str,
+        conversation_id: int,
+        *,
+        filename: str,
+        content_type: str,
+        size: int,
+        parsed: Any,
+        now: datetime | None = None,
+        ip: str = "",
+    ) -> dict[str, Any]:
+        profile = require_profile(self.repository, account_id)
+        conversation = self._owned_conversation(account_id, conversation_id)
+        timestamp = now or self.clock.now()
+        clean_name = (filename or "附件").replace("\\", "/").split("/")[-1].strip()[:120] or "附件"
+        chunks = chunk_text(parsed.text)[:MAX_ATTACHMENT_CHUNKS]
+        if not chunks:
+            raise ValidationFailed("文件中没有可提取的文字内容", rule="ATTACH-01")
+        attachment_id = self.repository.insert_attachment(
+            account_id,
+            conversation_id,
+            filename=clean_name,
+            kind=getattr(parsed, "kind", "text") or "text",
+            mime=content_type or "",
+            size=size,
+            status="ready",
+            text_chars=len(parsed.text),
+            chunk_count=len(chunks),
+            error="",
+            detail_json=json.dumps(getattr(parsed, "meta", {}) or {}, ensure_ascii=False),
+            now=timestamp,
+        )
+        for index, text in enumerate(chunks):
+            self.repository.insert_attachment_chunk(
+                attachment_id, account_id, conversation_id, index, text, timestamp
+            )
+        embedding_provider = self.provider_runtime(account_id, "embedding")
+        if embedding_provider is not None and self.gateway is not None and self.vector_store is not None:
+            try:
+                candidates = [
+                    {
+                        "source_type": "attachment",
+                        "attachment_chunk_id": int(row["attachment_chunk_id"]),
+                        "chunk_id": None,
+                        "note_chunk_id": None,
+                        "custom_chunk_id": None,
+                        "conversation_id": conversation_id,
+                        "document_id": None,
+                        "course_id": None,
+                        "course_name": "",
+                        "document_title": clean_name,
+                        "text": row["text"],
+                    }
+                    for row in self.repository.list_conversation_attachment_chunks(conversation_id)
+                ]
+                self._embed_and_index(
+                    account_id=account_id,
+                    workspace_id=int(conversation["workspace_id"]),
+                    candidates=candidates,
+                    provider=embedding_provider,
+                    now=timestamp,
+                )
+            except Exception:
+                # Embedding is lazy-indexed again on the next retrieval; upload still succeeds.
+                pass
+        self.audit.write(
+            actor_id=account_id,
+            actor_role=profile.role.value,
+            action="chat.attachment.upload",
+            target_type="conversation",
+            target_id=str(conversation_id),
+            details={"attachment_id": attachment_id, "filename": clean_name, "kind": parsed.kind, "chunks": len(chunks)},
+            ip=ip,
+            now=timestamp,
+        )
+        return self._attachment_dict(self.repository.get_attachment(attachment_id))
+
+    def delete_attachment(
+        self,
+        account_id: str,
+        conversation_id: int,
+        attachment_id: int,
+        *,
+        now: datetime | None = None,
+        ip: str = "",
+    ) -> None:
+        profile = require_profile(self.repository, account_id)
+        self._owned_conversation(account_id, conversation_id)
+        row = self.repository.get_attachment(attachment_id)
+        if row is None or int(row["conversation_id"]) != int(conversation_id):
+            raise NotFound("Attachment not found")
+        chunk_ids = self.repository.list_attachment_chunk_ids(attachment_id)
+        self.repository.delete_attachment(attachment_id)
+        if chunk_ids:
+            self.repository.delete_embedding_index("attachment", chunk_ids)
+        self.audit.write(
+            actor_id=account_id,
+            actor_role=profile.role.value,
+            action="chat.attachment.delete",
+            target_type="conversation",
+            target_id=str(conversation_id),
+            details={"attachment_id": int(attachment_id), "filename": row["filename"]},
+            ip=ip,
+            now=now or self.clock.now(),
+        )
+
+    def resolve_attachment_meta(self, conversation_id: int, attachment_ids: list[int] | None) -> list[dict[str, Any]]:
+        wanted = {int(item) for item in (attachment_ids or [])}
+        if not wanted:
+            return []
+        rows = self.repository.list_conversation_attachments(conversation_id)
+        result = []
+        for row in rows:
+            if int(row["id"]) not in wanted:
+                continue
+            result.append({"id": int(row["id"]), "filename": row["filename"], "kind": row["kind"]})
+        return result
 
     def list_messages(self, account_id: str, conversation_id: int) -> dict[str, Any]:
         conversation = self._owned_conversation(account_id, conversation_id)
@@ -1236,6 +1405,7 @@ class RagEngine:
                     "chunk_id": item["chunk_id"],
                     "note_chunk_id": item["note_chunk_id"],
                     "custom_chunk_id": item["custom_chunk_id"],
+                    "attachment_chunk_id": item["attachment_chunk_id"],
                     "document_id": item["document_id"],
                     "course_id": item["course_id"],
                     "course_name": item["course_name"],
@@ -1260,6 +1430,10 @@ class RagEngine:
         return {
             "conversation": self._conversation_dict(conversation),
             "messages": messages,
+            "attachments": [
+                self._attachment_dict(row)
+                for row in self.repository.list_conversation_attachments(conversation_id)
+            ],
         }
 
     # ------------------------------------------------------------------
@@ -1272,6 +1446,8 @@ class RagEngine:
             return int(candidate.get("chunk_id") or 0)
         if source_type == "note":
             return int(candidate.get("note_chunk_id") or 0)
+        if source_type == "attachment":
+            return int(candidate.get("attachment_chunk_id") or 0)
         return int(candidate.get("custom_chunk_id") or 0)
 
     def _embed_and_index(
@@ -1289,9 +1465,11 @@ class RagEngine:
         doc_ids = [c["chunk_id"] for c in candidates if c["source_type"] == "document"]
         note_ids = [c["note_chunk_id"] for c in candidates if c["source_type"] == "note"]
         custom_ids = [c["custom_chunk_id"] for c in candidates if c["source_type"] == "custom"]
+        attachment_ids = [c["attachment_chunk_id"] for c in candidates if c["source_type"] == "attachment"]
         doc_states = self.repository.embedding_states("document", doc_ids)
         note_states = self.repository.embedding_states("note", note_ids)
         custom_states = self.repository.embedding_states("custom", custom_ids)
+        attachment_states = self.repository.embedding_states("attachment", attachment_ids)
 
         def _state(candidate: dict[str, Any]) -> tuple[str, int] | None:
             source_type = candidate["source_type"]
@@ -1299,6 +1477,8 @@ class RagEngine:
                 return doc_states.get(candidate["chunk_id"])
             if source_type == "note":
                 return note_states.get(candidate["note_chunk_id"])
+            if source_type == "attachment":
+                return attachment_states.get(candidate["attachment_chunk_id"])
             return custom_states.get(candidate["custom_chunk_id"])
 
         missing = [
@@ -1309,6 +1489,7 @@ class RagEngine:
             for state in list(doc_states.values())
             + list(note_states.values())
             + list(custom_states.values())
+            + list(attachment_states.values())
             if state[0] == signature
         ]
         dim = existing[0][1] if existing else 0
@@ -1338,6 +1519,7 @@ class RagEngine:
                             "user_course_id": item.get("user_course_id"),
                             "workspace_id": workspace_id,
                             "document_id": item.get("document_id"),
+                            "conversation_id": item.get("conversation_id"),
                         },
                     }
                 )
@@ -1349,7 +1531,14 @@ class RagEngine:
         return (collection, dim) if collection else None
 
     def retrieve(
-        self, account_id: str, workspace_id: int, query: str, *, now: datetime, top_k: int | None = None
+        self,
+        account_id: str,
+        workspace_id: int,
+        query: str,
+        *,
+        now: datetime,
+        top_k: int | None = None,
+        conversation_id: int | None = None,
     ) -> dict[str, Any]:
         embedding_provider = self.provider_runtime(account_id, "embedding")
         if embedding_provider is None:
@@ -1400,6 +1589,25 @@ class RagEngine:
                     "text": row["text"],
                 }
             )
+        has_attachments = False
+        if conversation_id is not None:
+            for row in self.repository.list_conversation_attachment_chunks(conversation_id):
+                has_attachments = True
+                candidates.append(
+                    {
+                        "source_type": "attachment",
+                        "chunk_id": None,
+                        "note_chunk_id": None,
+                        "custom_chunk_id": None,
+                        "attachment_chunk_id": int(row["attachment_chunk_id"]),
+                        "conversation_id": int(conversation_id),
+                        "document_id": None,
+                        "course_id": None,
+                        "course_name": "",
+                        "document_title": row["filename"],
+                        "text": row["text"],
+                    }
+                )
         if not candidates:
             return {"hits": [], "missing": None, "rerank_used": False}
         indexed = self._embed_and_index(
@@ -1446,6 +1654,17 @@ class RagEngine:
                         qmodels.FieldCondition(key="source_type", match=qmodels.MatchValue(value="custom")),
                         qmodels.FieldCondition(
                             key="user_course_id", match=qmodels.MatchAny(any=custom_course_ids)
+                        ),
+                    ]
+                )
+            )
+        if has_attachments and conversation_id is not None:
+            should.append(
+                qmodels.Filter(
+                    must=[
+                        qmodels.FieldCondition(key="source_type", match=qmodels.MatchValue(value="attachment")),
+                        qmodels.FieldCondition(
+                            key="conversation_id", match=qmodels.MatchValue(value=int(conversation_id))
                         ),
                     ]
                 )
@@ -1502,6 +1721,7 @@ class RagEngine:
                     "chunk_id": hit.get("chunk_id"),
                     "note_chunk_id": hit.get("note_chunk_id"),
                     "custom_chunk_id": hit.get("custom_chunk_id"),
+                    "attachment_chunk_id": hit.get("attachment_chunk_id"),
                     "document_id": hit.get("document_id"),
                     "course_id": hit.get("course_id"),
                     "course_name": hit.get("course_name") or "",
@@ -1521,6 +1741,7 @@ class RagEngine:
         *,
         now: datetime | None = None,
         ip: str = "",
+        attachment_ids: list[int] | None = None,
     ) -> dict[str, Any]:
         profile = require_profile(self.repository, account_id)
         conversation = self._owned_conversation(account_id, conversation_id)
@@ -1537,8 +1758,14 @@ class RagEngine:
             for row in history_rows
             if row["role"] in {"user", "assistant"}
         ]
+        attach_meta = self.resolve_attachment_meta(conversation_id, attachment_ids)
         user_message_id = self.repository.insert_message(
-            conversation_id, role="user", content=cleaned, mode="", meta={}, now=timestamp
+            conversation_id,
+            role="user",
+            content=cleaned,
+            mode="",
+            meta={"attachments": attach_meta} if attach_meta else {},
+            now=timestamp,
         )
         title = conversation["title"]
         if title in {"", "新对话"}:
@@ -1673,7 +1900,9 @@ class RagEngine:
                 "citations": [],
                 "meta": {"missing": missing},
             }
-        retrieval = self.retrieve(account_id, int(workspace["id"]), cleaned, now=timestamp)
+        retrieval = self.retrieve(
+            account_id, int(workspace["id"]), cleaned, now=timestamp, conversation_id=conversation_id
+        )
         hits = retrieval["hits"]
         if not hits:
             return {
@@ -1736,6 +1965,7 @@ class RagEngine:
                 chunk_id=citation.get("chunk_id"),
                 note_chunk_id=citation.get("note_chunk_id"),
                 custom_chunk_id=citation.get("custom_chunk_id"),
+                attachment_chunk_id=citation.get("attachment_chunk_id"),
                 document_id=citation.get("document_id"),
                 course_id=citation.get("course_id"),
                 course_name=citation.get("course_name") or "",

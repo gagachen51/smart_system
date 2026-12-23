@@ -94,6 +94,7 @@ export async function streamChat(
   content: string,
   handlers: StreamHandlers,
   signal?: AbortSignal,
+  attachmentIds?: number[],
 ): Promise<void> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -106,7 +107,7 @@ export async function streamChat(
       method: 'POST',
       headers,
       credentials: 'same-origin',
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, attachment_ids: attachmentIds || [] }),
       signal,
     });
   } catch (err: any) {

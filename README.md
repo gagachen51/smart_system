@@ -49,7 +49,9 @@ node --test tests/frontend.test.cjs tests/frontend_content.test.cjs
 python -X utf8 scripts/verify_release.py
 ```
 
-详细架构、数据模型和 API 见 [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)（文档已同步覆盖 app v9 的注册、课程库、自定义课程、课表识图导入、校历与作息、新手导览、管理员运维后台、平台默认免费检索模型、教师自助开课与学生邀请码加入、资料缺口反馈闭环、课程自测与错题本）。
+详细架构、数据模型和 API 见 [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)（文档已同步覆盖 app v10 的注册、课程库、自定义课程、课表识图导入、校历与作息、新手导览、管理员运维后台、平台默认免费检索模型、教师自助开课与学生邀请码加入、资料缺口反馈闭环、课程自测与错题本、主页对话附件上传与音视频转写问答）。
+
+> 主页对话输入框支持直接上传 **PDF / Word(.docx) / PPT(.pptx) / Excel(.xlsx) / TXT / MD / CSV** 以及 **MP3 / WAV / M4A / MP4** 等音视频文件（≤50MB，单会话最多 12 个），系统会解析（音视频用本地 whisper 转写）后基于附件内容回答并给出「对话附件」引用。
 
 ## 项目导航
 

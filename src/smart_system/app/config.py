@@ -51,6 +51,8 @@ class AppSettings(BaseSettings):
     retrieval_top_k: int = 5
     retrieval_candidates: int = 20
     rerank_enabled: bool = True
+    asr_model: str = "small"
+    asr_model_dir: Path = Path("var/models/whisper")
 
     @classmethod
     def from_env(
@@ -71,6 +73,8 @@ class AppSettings(BaseSettings):
         project_root = base.project_root
         qdrant_raw = Path(_env_str("QDRANT_PATH", "var/qdrant")).expanduser()
         qdrant_path = qdrant_raw if qdrant_raw.is_absolute() else (project_root / qdrant_raw).resolve()
+        asr_dir_raw = Path(_env_str("ASR_MODEL_DIR", "var/models/whisper")).expanduser()
+        asr_model_dir = asr_dir_raw if asr_dir_raw.is_absolute() else (project_root / asr_dir_raw).resolve()
         return replace(
             base,
             secret_key=_env_str("SECRET_KEY", "smart-system-local-dev-secret-change-me"),
@@ -81,6 +85,8 @@ class AppSettings(BaseSettings):
             retrieval_top_k=_env_int("RETRIEVAL_TOP_K", 5, minimum=1, maximum=20),
             retrieval_candidates=_env_int("RETRIEVAL_CANDIDATES", 20, minimum=5, maximum=100),
             rerank_enabled=_env_bool("RERANK_ENABLED", True),
+            asr_model=_env_str("ASR_MODEL", "small").strip() or "small",
+            asr_model_dir=asr_model_dir,
         )
 
     @classmethod
@@ -93,4 +99,5 @@ class AppSettings(BaseSettings):
             base,
             secret_key="smart-system-test-secret",
             qdrant_path=resolved.parent / "qdrant",
+            asr_model_dir=resolved.parent / "whisper",
         )

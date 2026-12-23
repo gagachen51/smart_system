@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 主页对话附件：上传文档 / 音视频并基于它回答（feature/rag-qa-engine，app v10）
+
+主页聊天输入框新增附件能力：Word / PDF / PPT / Excel / TXT / CSV / MD 与 MP3 / WAV / M4A / MP4 等文件直接上传，系统会解析（音视频本地语音转写）成可检索文本，并作为**当前会话的临时资料**参与混合检索与引用回答。
+
+- **解析模块** `integrations/file_parser.py`：`docx` 用 python-docx（段落 + 标题 + 表格）、`pdf` 用 pypdf（按页提取，扫描件回退 RapidOCR 页面图片）、`pptx` 用 python-pptx（文本框 / 表格 / 备注）、`xlsx` 用 openpyxl（多工作表前 2000 行）、`csv/tsv/txt/md` 自动识别编码（UTF-8 / UTF-16 BOM / GB18030）；旧版 `.doc/.ppt/.xls` 与 `.wma/.avi` 给出明确另存提示。单文件上限 50MB、单会话最多 12 个附件、单附件最多 400 个切片。
+- **音视频转写**：`faster-whisper`（CPU int8，beam=2）本地转写，默认 `small` 模型（中文技术名词识别明显优于 tiny，如 N log N / 快速排序均能正确转写）缓存于 `var/models/whisper`（低配可设 `SMART_SYSTEM_ASR_MODEL=tiny`，`SMART_SYSTEM_ASR_MODEL_DIR` 改目录，首次下载自动走 `hf-mirror.com` 镜像，约 460MB）；输出带 `[mm:ss]` 时间戳的分段文本，MP4 等视频直接抽取音轨。
+- **会话级检索融合**：上传即切片写入 `attachment_chunks`，`embedding_index` 扩展 `source_type='attachment'`；`RagEngine.retrieve` 加入当前会话附件候选，Qdrant 过滤条件限定 `source_type=attachment & conversation_id=当前会话`，与课程资料一起做 BM25 + 稠密 RRF 融合、证据门控与可选重排；片段作为「对话附件」进入提示词，引用卡片标注来源类型为对话附件；跨会话互不可见，删除附件或会话立即失效。
+- **接口**：`POST /api/conversations/{id}/attachments`（multipart 上传，解析与转写在事务外执行，失败返回 422 与可读原因）、`GET /api/conversations/{id}/attachments`、`DELETE /api/conversations/{id}/attachments/{attachment_id}`；`POST /api/conversations/{id}/messages/stream` 请求体新增可选 `attachment_ids`，用户消息 `meta.attachments` 记录本轮附件；`GET /api/conversations/{id}/messages` 返回 `attachments` 与 `attachment_chunk_id`。
+- **前端**：输入框左侧回形针按钮 + 多选文件 / 拖拽上传（支持整个输入区投放、拖拽高亮提示）；「本轮附件」芯片显示文件类型、切片数或转写状态，可逐个移除；解析中显示进度芯片；发送消息自动带上附件 ID，空输入时可直接发送让 AI 总结附件；消息气泡下展示附件名，引用卡片显示「对话附件」；无会话时上传会自动新建会话。
+- 测试：新增 `tests/test_attachments.py`（docx 上传→检索→提示词含附件→引用→会话隔离→删除失效、pptx/xlsx/csv/md/pdf 多格式解析、格式/大小/空文件/配额校验、跨账号 404、ASR 转写与模型不可用提示、无向量服务时懒索引），迁移测试更新到 app v10。
+
 ### 差异化深化：资料缺口反馈闭环 + 课程资料自测与错题本（feature/rag-qa-engine，app v9）
 
 围绕“为什么学生不直接问 DeepSeek”新增两项通用对话没有的能力：

@@ -394,6 +394,7 @@ class _RagRepository:
         chunk_id: int | None,
         note_chunk_id: int | None,
         custom_chunk_id: int | None = None,
+        attachment_chunk_id: int | None = None,
         document_id: int | None,
         course_id: int | None,
         course_name: str,
@@ -406,15 +407,16 @@ class _RagRepository:
         self.connection.execute(
             """
             INSERT INTO message_citations (
-                message_id, chunk_id, note_chunk_id, custom_chunk_id, document_id, course_id,
-                course_name, source_type, document_title, snippet, score, rank
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                message_id, chunk_id, note_chunk_id, custom_chunk_id, attachment_chunk_id, document_id,
+                course_id, course_name, source_type, document_title, snippet, score, rank
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 message_id,
                 chunk_id,
                 note_chunk_id,
                 custom_chunk_id,
+                attachment_chunk_id,
                 document_id,
                 course_id,
                 course_name,
@@ -430,6 +432,111 @@ class _RagRepository:
         return self.connection.execute(
             "SELECT * FROM message_citations WHERE message_id = ? ORDER BY rank, id",
             (message_id,),
+        ).fetchall()
+
+    # ------------------------------------------------------------------
+    # Conversation attachments (chat file uploads)
+    # ------------------------------------------------------------------
+    def list_conversation_attachments(self, conversation_id: int) -> list[Any]:
+        return self.connection.execute(
+            "SELECT * FROM conversation_attachments WHERE conversation_id = ? ORDER BY id",
+            (conversation_id,),
+        ).fetchall()
+
+    def get_attachment(self, attachment_id: int) -> Any:
+        return self.connection.execute(
+            "SELECT * FROM conversation_attachments WHERE id = ?", (attachment_id,)
+        ).fetchone()
+
+    def count_conversation_attachments(self, conversation_id: int) -> int:
+        row = self.connection.execute(
+            "SELECT COUNT(*) AS total FROM conversation_attachments WHERE conversation_id = ?",
+            (conversation_id,),
+        ).fetchone()
+        return int(row["total"] if row is not None else 0)
+
+    def insert_attachment(
+        self,
+        account_id: str,
+        conversation_id: int,
+        *,
+        filename: str,
+        kind: str,
+        mime: str,
+        size: int,
+        status: str,
+        text_chars: int,
+        chunk_count: int,
+        error: str,
+        detail_json: str,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO conversation_attachments (
+                account_id, conversation_id, filename, kind, mime, size, status,
+                text_chars, chunk_count, error, detail_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                account_id,
+                conversation_id,
+                filename,
+                kind,
+                mime,
+                int(size),
+                status,
+                int(text_chars),
+                int(chunk_count),
+                error or "",
+                detail_json or "{}",
+                fmt_ts(now),
+            ),
+        )
+        return int(cursor.lastrowid)
+
+    def insert_attachment_chunk(
+        self,
+        attachment_id: int,
+        account_id: str,
+        conversation_id: int,
+        chunk_index: int,
+        text: str,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO attachment_chunks (attachment_id, account_id, conversation_id, chunk_index, text, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (attachment_id, account_id, conversation_id, chunk_index, text, fmt_ts(now)),
+        )
+        return int(cursor.lastrowid)
+
+    def list_attachment_chunk_ids(self, attachment_id: int) -> list[int]:
+        rows = self.connection.execute(
+            "SELECT id FROM attachment_chunks WHERE attachment_id = ? ORDER BY id", (attachment_id,)
+        ).fetchall()
+        return [int(row["id"]) for row in rows]
+
+    def delete_attachment(self, attachment_id: int) -> bool:
+        cursor = self.connection.execute(
+            "DELETE FROM conversation_attachments WHERE id = ?", (attachment_id,)
+        )
+        return cursor.rowcount == 1
+
+    def list_conversation_attachment_chunks(self, conversation_id: int) -> list[Any]:
+        return self.connection.execute(
+            """
+            SELECT ac.id AS attachment_chunk_id, ac.attachment_id AS attachment_id,
+                   ac.chunk_index AS chunk_index, ac.text AS text,
+                   ca.filename AS filename, ca.kind AS kind
+            FROM attachment_chunks ac
+            JOIN conversation_attachments ca ON ca.id = ac.attachment_id
+            WHERE ac.conversation_id = ?
+            ORDER BY ac.id
+            """,
+            (conversation_id,),
         ).fetchall()
 
     # ------------------------------------------------------------------
