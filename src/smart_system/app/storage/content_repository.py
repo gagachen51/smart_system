@@ -22,6 +22,7 @@ from ..domain.content import (
 )
 from ..domain.models import Course, Role, Visibility
 from .repository import SqliteRepository
+from .rag_repository import _RagRepository
 
 
 class _ContentRepository:
@@ -366,5 +367,5 @@ class _ContentRepository:
         ]
 
 
-class AppRepository(SqliteRepository, _ContentRepository):
-    """既有课程仓储 + 阶段 4 内容仓储；不改变既有方法行为。"""
+class AppRepository(SqliteRepository, _ContentRepository, _RagRepository):
+    """既有课程仓储 + 阶段 4 内容仓储 + Agent/RAG 仓储；不改变既有方法行为。"""

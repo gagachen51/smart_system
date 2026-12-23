@@ -1,10 +1,19 @@
 # smart_system
 
-面向课程学习的智能问答与知识检索系统。当前版本交付阶段 0–4：课程权限与课程页（阶段 3），以及账号与课程管理、课程资料、检索问答和对应前端视图（阶段 4）。学生可查看已选及公开课程、浏览已发布资料、检索并提问；教师可管理本人授课课程的名册与资料；系统管理员可管理全部课程与账号。
+面向课程学习的智能问答与知识检索系统。当前版本在阶段 0–4 基础上提供 **注册登录 + 课程 Agent + 我的课程库 + 智能课表导入 + RAG 知识库**：
+
+- 学生 / 教师可自行注册账号并登录（保留管理员初始化与首登改密流程）；
+- 一个账号可创建多个课程 Agent（工作区）：从官方课程、自定义课程、课表识别出的课程中选择组合，跨课程检索、对比与串联并给带引用来源的回答；
+- 「我的课程库」支持用户自定义添加课内 / 课外课程并粘贴大纲、笔记或补充资料（自动切片、向量化，检索时标注「我的课程」）；也可把课表识别出的课程一键加入课程库；
+- 课表支持**图片（PNG/JPG/WebP，本地 OCR 重建表格，配置视觉模型后自动增强）、Excel（xlsx）、CSV/TXT/JSON 与粘贴文本/表格**的智能解析，先预览确认再批量导入；支持个人资料（笔记/补充材料）；
+- **首次使用导览**：新账号首次进入自动弹出 11 步高亮教学（Agent 切换、新对话、会话记录、课表导入、校历与作息、课程库、Agent 配置、模型设置、提问回答），支持「跳过此步」「一键跳过教学」「上一步/下一步」；完成或跳过后按账号持久化，不再自动弹出；侧栏「新手指引」可随时重看。
+- **校历与作息设置**（「我的课表 → 校历与作息」）：配置第一周开始日期、学期总周数、周次校准偏移，以及每天节数、第一节课时间、每节课时长、课间休息、午休安排；系统自动生成每节上下课时间。课表问答会按当前周次过滤（支持 `1-16周`、`1-8周(单)`、`9-16周(双)`、`1,3,5-7`、每周、排除周次等），自动补齐上下课时间，并回答“现在第几周”“明天有什么课”“这周有什么课”“午休多久”“一节课多久”“第5节几点上课”“一天几节课”等问题；
+- 模型服务由用户在「模型服务设置」中自行接入：支持 DeepSeek、OpenAI、通义百炼、智谱、Kimi、SiliconFlow、Ollama 及任意 OpenAI 兼容对话/Embedding 接口与 Rerank 接口；
+- 检索采用 Qdrant 向量库 + BM25 + RRF 融合 + 证据门控 + 可选重排，无足够依据时明确拒答。
 
 ## 本地运行
 
-需要 Python 3.11+。运行前端测试需要 Node.js 22+。以下命令使用已激活的 Python 虚拟环境。
+需要 Python 3.11+。前端需要 Node.js 20+（仅重新构建前端时需要，仓库已包含构建产物）。课表图片识别使用本地 OCR（`rapidocr-onnxruntime`，已离线随包安装）。以下命令使用已激活的 Python 虚拟环境。
 
 ```bash
 python -m pip install -r requirements.txt
@@ -16,14 +25,30 @@ python run.py serve --port 8010
 
 访问 `http://127.0.0.1:8010/`。初始管理员凭据写入 `initial_admin_credentials.txt`，首次登录后需改密并重新登录。需要演示课程、演示账号与示例资料时，按[部署与运维](docs/DEPLOY_AND_OPS.md)运行 `scripts/seed_demo.py`。
 
+没有账号可先在登录页切换到「注册」创建学生 / 教师账号。登录后先进入「模型服务设置」，添加并测试**对话模型**与**向量模型**（Rerank 可选）；再在「我的课表」「我的课程库」准备资料，最后在「当前 Agent」下拉菜单中「新建 Agent」并勾选要一起学习的课程，即可开始对话。
+
+### 前端开发与构建
+
+```bash
+cd frontend
+npm install
+npm run build        # 产物输出到 src/smart_system/app/web/spa/
+npm run dev          # 可选：本地开发服务器（代理 /api 到 8010）
+```
+
+### 测试与发布自检
+
 ```bash
 python -m pytest -q
 node --test tests/frontend.test.cjs tests/frontend_content.test.cjs
 python -X utf8 scripts/verify_release.py
 ```
 
+详细架构、数据模型和 API 见 [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)（文档已同步覆盖 app v5 的注册、课程库、自定义课程与课表识图导入）。
+
 ## 项目导航
 
+- [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)
 - [成员对接](docs/HANDOFF.md)与[项目文档索引](docs/README.md)
 - [团队并行工作流（Phase 0 冻结）](docs/TEAM_WORKFLOW.md)与[基线对齐 ADR](docs/ADR-001-baseline-alignment.md)
 - [TASK-01 认证/资料流水线](docs/tasks/TASK-01-auth-doc-pipeline.md) · [TASK-02 检索问答/SSE/纠错](docs/tasks/TASK-02-rag-qa-engine.md) · [TASK-03 原生前端](docs/tasks/TASK-03-web-frontend.md) · [TASK-04 平台运营/交付](docs/tasks/TASK-04-platform-ops.md)

@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
             stats: dict[str, int] = {}
             for key in ("tests", "pass", "fail", "skipped"):
                 match = re.search(
-                    rf"(?m)^\s*(?:ℹ\s*)?{key}\s+(\d+)\s*$",
+                    rf"(?m)^\s*(?:[ℹ#]\s*)?{key}\s+(\d+)\s*$",
                     node_result.stdout,
                 )
                 if match:

@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from ...core.auth.routes import router as auth_router
 from ...core.http.app import create_app as create_core_app
 from ..service.container import AppContext, build_context, load_settings
-from .routes import corrections, courses, documents, faqs, management, platform_ops, qa
+from .routes import agent, corrections, courses, documents, faqs, management, platform_ops, qa
 
 CORE_WEB_DIR = Path(__file__).resolve().parents[2] / "core" / "web"
 SMART_SYSTEM_WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -29,12 +29,13 @@ def create_app(settings=None, context: AppContext | None = None) -> FastAPI:
             corrections.router,
             faqs.router,
             platform_ops.router,
+            agent.router,
         ),
         static_mounts=(
             ("/static/core", CORE_WEB_DIR),
             ("/static/app", SMART_SYSTEM_WEB_DIR),
         ),
-        index_file=SMART_SYSTEM_WEB_DIR / "index.html",
+        index_file=SMART_SYSTEM_WEB_DIR / "spa" / "index.html",
         title="smart_system",
         description="Course knowledge system: catalog, documents and grounded question answering.",
     )

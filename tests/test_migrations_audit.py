@@ -20,11 +20,15 @@ def test_migrations_are_composite_and_idempotent(tmp_path):
     assert ("app", 1) in first
     assert ("app", 2) in first
     assert ("app", 3) in first
-    assert db.schema_versions() == {"core": 1, "app": 3}
+    assert ("app", 4) in first
+    assert ("app", 5) in first
+    assert ("app", 6) in first
+    assert ("app", 7) in first
+    assert db.schema_versions() == {"core": 1, "app": 7}
 
     second = db.migrate(MIGRATIONS)
     assert second == []
-    assert db.schema_versions() == {"core": 1, "app": 3}
+    assert db.schema_versions() == {"core": 1, "app": 7}
 
 
 def test_audit_writer_redacts_nested_sensitive_fields(ctx):

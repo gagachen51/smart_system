@@ -167,9 +167,235 @@ _APP_V3 = (
     "VALUES ('chunk_overlap', '50', datetime('now', 'localtime'), 'system')",
 )
 
+# v4：总 Agent + 课程工作区 + 会话消息 + 课表 + 混合检索向量。
+_APP_V4 = (
+    """
+    CREATE TABLE IF NOT EXISTS workspaces (
+        id INTEGER PRIMARY KEY,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        include_timetable INTEGER NOT NULL DEFAULT 1 CHECK (include_timetable IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_workspaces_account ON workspaces(account_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS workspace_courses (
+        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        PRIMARY KEY (workspace_id, course_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS workspace_notes (
+        id INTEGER PRIMARY KEY,
+        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        content TEXT NOT NULL CHECK (length(trim(content)) > 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_workspace_notes_workspace ON workspace_notes(workspace_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS note_chunks (
+        id INTEGER PRIMARY KEY,
+        note_id INTEGER NOT NULL REFERENCES workspace_notes(id) ON DELETE CASCADE,
+        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL CHECK (seq >= 0),
+        text TEXT NOT NULL,
+        char_count INTEGER NOT NULL CHECK (char_count >= 0),
+        UNIQUE (note_id, seq)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_note_chunks_workspace ON note_chunks(workspace_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS embedding_index (
+        source_type TEXT NOT NULL CHECK (source_type IN ('document', 'note')),
+        source_id INTEGER NOT NULL,
+        signature TEXT NOT NULL,
+        dim INTEGER NOT NULL CHECK (dim > 0),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (source_type, source_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS model_providers (
+        id INTEGER PRIMARY KEY,
+        owner_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        kind TEXT NOT NULL CHECK (kind IN ('chat', 'embedding', 'rerank')),
+        provider_type TEXT NOT NULL DEFAULT 'openai_compatible'
+            CHECK (provider_type IN ('openai_compatible', 'rerank_http')),
+        base_url TEXT NOT NULL CHECK (length(trim(base_url)) > 0),
+        api_key_enc TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL CHECK (length(trim(model)) > 0),
+        extra_json TEXT NOT NULL DEFAULT '{}',
+        is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_model_providers_owner ON model_providers(owner_id, kind, is_default, id)",
+    """
+    CREATE TABLE IF NOT EXISTS conversations (
+        id INTEGER PRIMARY KEY,
+        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_conversations_account ON conversations(account_id, updated_at DESC, id DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY,
+        conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system', 'tool')),
+        content TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT '',
+        meta_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_messages_conversation ON messages(conversation_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS message_citations (
+        id INTEGER PRIMARY KEY,
+        message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        chunk_id INTEGER,
+        note_chunk_id INTEGER,
+        document_id INTEGER,
+        course_id INTEGER,
+        course_name TEXT NOT NULL DEFAULT '',
+        source_type TEXT NOT NULL DEFAULT 'document',
+        document_title TEXT NOT NULL,
+        snippet TEXT NOT NULL,
+        score REAL NOT NULL,
+        rank INTEGER NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_message_citations_message ON message_citations(message_id, rank)",
+    """
+    CREATE TABLE IF NOT EXISTS timetable_entries (
+        id INTEGER PRIMARY KEY,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        course_name TEXT NOT NULL CHECK (length(trim(course_name)) > 0),
+        weekday INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+        start_period INTEGER,
+        end_period INTEGER,
+        start_time TEXT NOT NULL DEFAULT '',
+        end_time TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL DEFAULT '',
+        teacher TEXT NOT NULL DEFAULT '',
+        weeks TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_timetable_account ON timetable_entries(account_id, weekday, start_period, id)",
+)
+
+# v5：自定义课程库（我的课程）+ Agent 关联自定义课程 + 引用来源扩展。
+_APP_V5 = (
+    """
+    CREATE TABLE IF NOT EXISTS user_courses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        code TEXT NOT NULL DEFAULT '',
+        term TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        content TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_user_courses_account ON user_courses(account_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS user_course_chunks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_course_id INTEGER NOT NULL REFERENCES user_courses(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL CHECK (seq >= 0),
+        text TEXT NOT NULL,
+        char_count INTEGER NOT NULL CHECK (char_count >= 0),
+        UNIQUE (user_course_id, seq)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_user_course_chunks_course ON user_course_chunks(user_course_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS workspace_custom_courses (
+        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        user_course_id INTEGER NOT NULL REFERENCES user_courses(id) ON DELETE CASCADE,
+        PRIMARY KEY (workspace_id, user_course_id)
+    )
+    """,
+    "ALTER TABLE embedding_index RENAME TO embedding_index_v4",
+    """
+    CREATE TABLE embedding_index (
+        source_type TEXT NOT NULL CHECK (source_type IN ('document', 'note', 'custom')),
+        source_id INTEGER NOT NULL,
+        signature TEXT NOT NULL,
+        dim INTEGER NOT NULL CHECK (dim > 0),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (source_type, source_id)
+    )
+    """,
+    "INSERT INTO embedding_index (source_type, source_id, signature, dim, updated_at) "
+    "SELECT source_type, source_id, signature, dim, updated_at FROM embedding_index_v4",
+    "DROP TABLE embedding_index_v4",
+    "ALTER TABLE message_citations ADD COLUMN custom_chunk_id INTEGER",
+)
+
+# v6：校历（学期第一周开始日期 / 总周数 / 周次校准）与作息时间表（每节课起止 / 课间 / 午休 / 每天节数）。
+_APP_V6 = (
+    """
+    CREATE TABLE IF NOT EXISTS academic_terms (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL UNIQUE REFERENCES core_accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL DEFAULT '本学期' CHECK (length(trim(name)) > 0),
+        start_date TEXT NOT NULL CHECK (length(start_date) = 10),
+        total_weeks INTEGER NOT NULL DEFAULT 20 CHECK (total_weeks BETWEEN 1 AND 30),
+        week_offset INTEGER NOT NULL DEFAULT 0 CHECK (week_offset BETWEEN -10 AND 10),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS bell_schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL UNIQUE REFERENCES core_accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL DEFAULT '默认作息' CHECK (length(trim(name)) > 0),
+        day_start TEXT NOT NULL DEFAULT '08:00',
+        class_minutes INTEGER NOT NULL DEFAULT 45 CHECK (class_minutes BETWEEN 25 AND 180),
+        break_minutes INTEGER NOT NULL DEFAULT 10 CHECK (break_minutes BETWEEN 0 AND 60),
+        lunch_after_period INTEGER NOT NULL DEFAULT 4 CHECK (lunch_after_period BETWEEN 0 AND 16),
+        lunch_minutes INTEGER NOT NULL DEFAULT 90 CHECK (lunch_minutes BETWEEN 0 AND 300),
+        periods_per_day INTEGER NOT NULL DEFAULT 12 CHECK (periods_per_day BETWEEN 1 AND 16),
+        periods_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )
+    """,
+)
+
+# v7：新手导览完成状态（按账号持久化，完成/跳过后不重复自动弹出）。
+_APP_V7 = (
+    "ALTER TABLE account_profiles ADD COLUMN tour_completed_version INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE account_profiles ADD COLUMN tour_completed_at TEXT",
+)
+
 APP_MIGRATIONS = (
     Migration("app", 1, "course_catalog", _APP_V1),
     Migration("app", 2, "course_content_and_qa", _APP_V2),
     Migration("app", 3, "parallel_module_contracts", _APP_V3),
+    Migration("app", 4, "agent_workspace_rag", _APP_V4),
+    Migration("app", 5, "custom_courses_and_library", _APP_V5),
+    Migration("app", 6, "academic_term_and_bell_schedule", _APP_V6),
+    Migration("app", 7, "onboarding_tour_state", _APP_V7),
 )
 MIGRATIONS = (*CORE_MIGRATIONS, *APP_MIGRATIONS)

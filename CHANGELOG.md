@@ -2,6 +2,50 @@
 
 ## 未发布
 
+### 首次使用新手导览（feature/rag-qa-engine，app v7）
+
+- 新增 app v7 迁移：`account_profiles` 增加 `tour_completed_version` 与 `tour_completed_at`，按账号记录导览完成状态。
+- 新增接口 `GET /api/onboarding`（返回是否完成、已完成版本、当前导览版本）与 `POST /api/onboarding/complete`（`completed`/`skipped`，写审计日志）；完成或跳过后同一账号不再自动弹出。
+- 前端新增 `OnboardingTour` 组件：11 步高亮遮罩 + 自适应定位气泡（Framer Motion 动画、窗口缩放/滚动跟踪、移动端目标不可见时自动居中退化）；支持「跳过此步」「跳过教学」「上一步 / 下一步」「完成导览」、进度条以及 Esc/←/→ 键盘操作。
+- 导览步骤自动打开并走查对应界面：当前 Agent 切换 → 新对话 → 会话记录/搜索 → 我的课表（智能导入）→ 校历与作息（自动切到设置 Tab）→ 我的课程库 → Agent 配置 → 模型服务设置 → 对话输入与引用溯源 → 完成；每步退出时自动恢复/关闭对应弹窗。
+- 首次登录按 `/api/onboarding` 状态自动弹出；侧栏底部新增「新手指引」入口可随时重看并带未完成提示点；完成/跳过后持久化。
+- 将各弹窗顶部冗长功能说明精简为一行摘要，详细操作交给导览与「新手指引」。
+- 测试：新增 `test_onboarding_state_is_per_account_and_persists`（初始状态、跳过/完成持久化、跨账号隔离、非法参数校验），迁移测试更新到 app v7。
+
+### 校历、作息时间与周次感知课表（feature/rag-qa-engine，app v6）
+
+- 新增 app v6 迁移：`academic_terms`（第一周开始日期、总周数、周次校准偏移）与 `bell_schedules`（作息名称、第一节课开始时间、每节时长、课间休息、午休位置与时长、每天节数、生成的每节起止时间）。
+- 新增 `GET/PUT /api/timetable/settings`：独立保存校历与作息配置；返回当天日期、当前教学周/学期状态（未配置 / 未开学 / 进行中 / 已结束）与默认模板。
+- 新增周次表达式解析（`domain/rag/academic.py`）：支持 `1-16`、`第1-16周`、`1,3,5-7`、`1-8周(单)`、`9-16周(双)`、`单周/双周`、`每周/全周`、`1-16周(除3,5)`、`(每2周)` 等，按子句展开并对异常表达式保守回退为全周。
+- 课表问答升级：「明天/今天/周X/下周X/本周X」按真实日期与校历计算当前周次，按条目周次过滤（单双周/起止周生效）；学期外明确提示“不在教学周内”；新增「这周/下周有什么课」整周概览；按作息时间自动补齐每节课上下课时间；新增作息问答（现在第几周、午休多久、一节课多久、第X节几点、一天几节课、几点上课/下课、完整作息时间表）；未配置校历/作息时给出明确引导提示。
+- 前端「我的课表」新增「课程表 / 校历与作息」Tab 与未配置提示横幅；校历表单支持学期名称、第一周开始日期、总周数、周次校准；作息表单支持每天节数、第一节课时间、每节课时长、课间、午休位置与时长，并实时预览作息表与午休段；支持 Esc 关闭。
+- 调研并参考成熟开源课表项目（仅借鉴思路与公开数据模型，代码为本项目独立 Python 实现）：curriculum（MIT，周次按子句展开）、eastyou/timetable（MIT，周次/时间建模）、WakeUp Schedule（MIT，学期开始日期+当前周+多时间表）、syllabus-to-ics（MIT，first_monday+periods）、ClassIsland（GPL-3.0，仅参考“上课/课间/分割线”时间点思想，不复制代码）。
+- 测试：新增周次表达式与作息生成单测、校历/作息配置接口测试、周次过滤与作息问答测试、未配置提示测试；迁移测试更新到 app v6。
+
+### 注册、课程库、Agent 配置与课表识图导入（feature/rag-qa-engine，app v5）
+
+- 账号：新增公开注册接口 `POST /api/auth/register`（学生 / 教师角色，密码强度策略与账号格式校验，重复账号 409）；前端登录页新增「登录 / 注册」切换与注册表单，注册成功回到登录并预填账号。
+- 课程库：新增 `user_courses` / `user_course_chunks` / `workspace_custom_courses`（app v5），支持用户自定义课内 / 课外课程、粘贴大纲笔记（自动切片并参与 RAG，引用类型 `custom` 标注「我的课程」）；新增 `GET /api/course-library`、`POST/PUT/DELETE /api/custom-courses`；前端新增「我的课程库」弹窗（官方课程、课表识别课程、自定义课程管理）。
+- Agent 配置：工作区界面全面改为「Agent」语义，支持新建 / 配置 Agent 时从「来自我的课表」「我的自定义课程」「官方课程」中勾选组合，课表识别课程可一键加入课程库并选入 Agent；支持快速新建自定义课程并选中。
+- 课表智能导入：新增 `POST /api/timetable/parse`（文本 / 表格 / JSON 智能解析）、`POST /api/timetable/import`（图片 / Excel / CSV / TXT 上传，先预览）、`POST /api/timetable/batch`（批量确认导入）；图片通过本地 RapidOCR 识别并按星期表头 / 节次重建表格，配置 `extra.vision` 的视觉模型可优先识图并在 OCR 失败时兜底；支持 xlsx（openpyxl）与制表符 / 逗号表格。
+- 前端课表弹窗改版：上传 / 拖拽课表图片或 Excel、粘贴文字解析、识别结果预览（可删除错误条目）、来源标签与警告提示、确认批量导入。
+- 引用与消息：`message_citations` 新增 `custom_chunk_id`，`embedding_index` 支持 `custom` 来源；Qdrant 检索过滤器同步支持工作区自定义课程。
+- 测试：新增注册登录、课程库权限、自定义课程 RAG 引用、课表文本 / 表格 / Excel / 图片 OCR 导入测试（`tests/test_agent_rag.py`）；迁移测试更新到 app v5。
+- 依赖：新增 `python-multipart`、`openpyxl`、`pillow`、`rapidocr-onnxruntime`。
+
+### Agent 与 RAG 大改版（feature/rag-qa-engine，app v4）
+
+- 新增“总 Agent + 课程工作区 + 会话”模型：工作区可组合多门课程与个人资料，自动创建默认工作区；支持跨课程联合检索与引用溯源。
+- 新增模型服务设置中心：用户自行配置对话 / Embedding / Rerank 服务（DeepSeek、OpenAI、通义百炼、智谱、Kimi、SiliconFlow、Ollama 及任意 OpenAI 兼容接口），API Key 加密入库并掩码返回，支持连接测试与默认切换。
+- 新增 Qdrant 向量存储（本地持久化或远程服务）+ BM25 关键词检索 + RRF 融合 + 证据门控 + 可选重排的混合 RAG 链路；文档切片与个人资料笔记按当前 Embedding 服务签名自动索引。
+- 新增 SSE 流式对话接口 `/api/conversations/{id}/messages/stream`：意图路由（课程问答 / 课表查询 / 需配置提示）、证据不足拒答、引用卡片、追问建议。
+- 新增个人课表结构化数据的增删改查与“明天有什么课”等课表工具问答；工作区可添加个人资料（笔记/补充材料）并参与检索。
+- 新增 React 18 + Vite + TypeScript + Framer Motion 前端（`frontend/`，构建产物 `src/smart_system/app/web/spa/`）：登录/首登改密、工作区侧栏、流式对话、引用来源、模型设置、工作区与资料管理、课表管理，响应式适配；原有经典前端视图保留在静态目录中。
+- 新增 `app` v4 迁移（workspaces / workspace_courses / workspace_notes / note_chunks / embedding_index / model_providers / conversations / messages / message_citations / timetable_entries）。
+- 新增后端测试 `tests/test_agent_rag.py`（provider 配置、工作区与资料、课表问答、跨课程 RAG 引用、拒答与配置引导）。
+
+### 阶段 0–4 基线
+
 - 统一项目名称为 `smart_system`，按需求、设计和验证归类阶段文档，启动脚本收拢到 `scripts/`。
 - 阶段 4：新增账号与课程管理（管理员创建账号/课程、名册单条与批量管理，教师维护本人授课课程；越权 403，重复导入幂等、非法批次整批拒绝）。
 - 阶段 4：新增课程资料（md/txt 上传与切分、待审核/发布/驳回/下架/重试/过期清理；未发布资料对非管理员不可见；写审计）。

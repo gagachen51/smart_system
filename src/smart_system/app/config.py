@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..core.config import BaseSettings
@@ -11,14 +12,45 @@ from ..core.config import BaseSettings
 ENV_PREFIX = "SMART_SYSTEM"
 
 
+def _env_str(name: str, default: str) -> str:
+    raw = os.getenv(f"{ENV_PREFIX}_{name}")
+    return default if raw is None or raw == "" else raw
+
+
+def _env_int(name: str, default: int, *, minimum: int, maximum: int) -> int:
+    raw = os.getenv(f"{ENV_PREFIX}_{name}")
+    if raw is None or raw == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return max(minimum, min(maximum, value))
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(f"{ENV_PREFIX}_{name}")
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 @dataclass(frozen=True, slots=True)
 class AppSettings(BaseSettings):
-    """Business-specific settings would be added here.
+    """Application settings: kernel runtime + Agent/RAG configuration.
 
-    Keep deployment concerns in ``BaseSettings``; keep user-adjustable business
-    thresholds in ``app.domain.params`` and hard invariants in
-    ``app.domain.rules``.
+    Model provider credentials are NOT configured here; they live in the
+    ``model_providers`` table and are managed by users from the settings page.
     """
+
+    secret_key: str = "smart-system-local-dev-secret-change-me"
+    qdrant_path: Path = Path("var/qdrant")
+    qdrant_url: str = ""
+    qdrant_api_key: str = ""
+    model_timeout_seconds: int = 60
+    retrieval_top_k: int = 5
+    retrieval_candidates: int = 20
+    rerank_enabled: bool = True
 
     @classmethod
     def from_env(
@@ -30,9 +62,35 @@ class AppSettings(BaseSettings):
     ) -> "AppSettings":
         # Explicit base call avoids the zero-argument ``super()`` closure bug
         # introduced when a slotted dataclass subclass is recreated.
-        return BaseSettings.from_env.__func__(
+        base = BaseSettings.from_env.__func__(
             cls,
             prefix=prefix,
             project_root=project_root,
             env_file=env_file,
+        )
+        project_root = base.project_root
+        qdrant_raw = Path(_env_str("QDRANT_PATH", "var/qdrant")).expanduser()
+        qdrant_path = qdrant_raw if qdrant_raw.is_absolute() else (project_root / qdrant_raw).resolve()
+        return replace(
+            base,
+            secret_key=_env_str("SECRET_KEY", "smart-system-local-dev-secret-change-me"),
+            qdrant_path=qdrant_path,
+            qdrant_url=_env_str("QDRANT_URL", "").strip().rstrip("/"),
+            qdrant_api_key=_env_str("QDRANT_API_KEY", ""),
+            model_timeout_seconds=_env_int("MODEL_TIMEOUT_SECONDS", 60, minimum=5, maximum=300),
+            retrieval_top_k=_env_int("RETRIEVAL_TOP_K", 5, minimum=1, maximum=20),
+            retrieval_candidates=_env_int("RETRIEVAL_CANDIDATES", 20, minimum=5, maximum=100),
+            rerank_enabled=_env_bool("RERANK_ENABLED", True),
+        )
+
+    @classmethod
+    def for_tests(
+        cls, db_path: Path | str, *, project_root: Path | str | None = None
+    ) -> "AppSettings":
+        base = BaseSettings.for_tests.__func__(cls, db_path, project_root=project_root)
+        resolved = base.resolve_db_path()
+        return replace(
+            base,
+            secret_key="smart-system-test-secret",
+            qdrant_path=resolved.parent / "qdrant",
         )

@@ -12,12 +12,17 @@ from .courses import CourseEngine
 from .documents import DocumentEngine
 from .management import ManagementEngine
 from .qa import QaEngine
+from .rag import RagEngine
 
 
-class AppEngine(CourseEngine, ManagementEngine, DocumentEngine, QaEngine):
+class AppEngine(CourseEngine, ManagementEngine, DocumentEngine, QaEngine, RagEngine):
     """One engine instance bound to one transaction."""
 
     def __init__(self, repository: Any, audit: Any = None, clock: Any = None) -> None:
         self.repository = repository
         self.audit = audit
         self.clock = clock
+        self.gateway = None
+        self.vector_store = None
+        self.crypto = None
+        self.settings = None

@@ -10,6 +10,9 @@ from ...core.runtime.container import AppContext as CoreAppContext
 from ...core.types import Actor, Clock
 from ..config import AppSettings
 from ..domain.engine.app_engine import AppEngine
+from ..integrations.crypto import SecretBox
+from ..integrations.vector_store import QdrantVectorStore
+from .model_gateway import ModelGateway
 from ..domain.models import AccountProfile, Role
 from ..domain.ports import (
     AuditPort,
@@ -47,6 +50,11 @@ class AppContext(CoreAppContext):
         self.notifications: NotificationPort = NullNotificationAdapter()
         self.faq_reader: FaqReadPort = NullFaqReadAdapter()
         self.correction_closer: CorrectionClosePort = NullCorrectionCloseAdapter()
+        self.crypto = SecretBox(settings.secret_key)
+        self.gateway = ModelGateway(settings.model_timeout_seconds)
+        self.vector_store = QdrantVectorStore(
+            path=settings.qdrant_path, url=settings.qdrant_url, api_key=settings.qdrant_api_key
+        )
         super().__init__(
             replace(settings, scheduler_enabled=False),
             migrations=MIGRATIONS,
@@ -68,7 +76,17 @@ class AppContext(CoreAppContext):
         engine.notifications = self.notifications
         engine.faq_reader = self.faq_reader
         engine.correction_closer = self.correction_closer
+        engine.gateway = self.gateway
+        engine.vector_store = self.vector_store
+        engine.crypto = self.crypto
+        engine.settings = settings
         return engine
+
+    def stop_background_jobs(self) -> None:
+        super().stop_background_jobs()
+        vector_store = getattr(self, "vector_store", None)
+        if vector_store is not None:
+            vector_store.close()
 
     def _resolve_actor(self, account: Account) -> Actor:
         with self.db.read() as connection:
