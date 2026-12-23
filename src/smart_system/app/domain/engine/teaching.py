@@ -12,7 +12,7 @@ from typing import Any
 
 from ....core.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from ..models import Role, Visibility
-from .access import require_course, require_profile
+from .access import require_course, require_profile, require_visible_course
 
 INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -157,3 +157,122 @@ class TeachingEngine:
             "joined": True,
             "already_member": already,
         }
+
+
+    # ------------------------------------------------------------------
+    # Knowledge gap feedback loop (students -> teachers)
+    # ------------------------------------------------------------------
+    def submit_question_gap(
+        self,
+        actor_id: str,
+        *,
+        course_id: int,
+        question: str,
+        note: str = "",
+        now: datetime | None = None,
+        ip: str = "",
+    ) -> dict[str, Any]:
+        profile = require_profile(self.repository, actor_id)
+        if profile.role != Role.STUDENT:
+            raise Forbidden("仅学生账号可以反馈资料缺口", rule="PR-03")
+        cleaned = str(question or "").strip()
+        if not cleaned:
+            raise ValidationFailed("请填写要反馈的问题")
+        if len(cleaned) > 500:
+            raise ValidationFailed("反馈的问题最多 500 字")
+        clean_note = str(note or "").strip()
+        if len(clean_note) > 300:
+            raise ValidationFailed("补充说明最多 300 字")
+        course = require_course(self.repository, int(course_id))
+        require_visible_course(self.repository, actor_id, profile, course)
+        timestamp = now or self.clock.now()
+        existing = self.repository.find_open_gap(course.id, actor_id, cleaned)
+        if existing is not None:
+            return {
+                "id": int(existing["id"]),
+                "duplicate": True,
+                "status": "open",
+                "course_id": int(course.id),
+                "course_name": course.name,
+            }
+        gap_id = self.repository.insert_question_gap(
+            course.id, actor_id, cleaned, clean_note, timestamp
+        )
+        self.audit.write(
+            actor_id=actor_id,
+            actor_role=profile.role.value,
+            action="gap.submit",
+            target_type="question_gap",
+            target_id=str(gap_id),
+            details={"course_id": int(course.id)},
+            ip=ip,
+            now=timestamp,
+        )
+        return {
+            "id": gap_id,
+            "duplicate": False,
+            "status": "open",
+            "course_id": int(course.id),
+            "course_name": course.name,
+        }
+
+    def list_teaching_gaps(self, actor_id: str) -> dict[str, Any]:
+        profile = require_profile(self.repository, actor_id)
+        if profile.role not in (Role.TEACHER, Role.ADMIN):
+            raise Forbidden("仅教师账号可以查看资料缺口", rule="PR-05")
+        rows = self.repository.list_teacher_gaps(
+            None if profile.role == Role.ADMIN else actor_id
+        )
+        gaps = [
+            {
+                "id": int(row["id"]),
+                "course_id": int(row["course_id"]),
+                "course_name": row["course_name"],
+                "course_code": row["course_code"],
+                "student_id": row["student_id"],
+                "student_name": row["student_name"] or row["student_id"],
+                "question": row["question"],
+                "note": row["note"],
+                "status": row["status"],
+                "created_at": row["created_at"],
+                "resolved_at": row["resolved_at"],
+            }
+            for row in rows
+        ]
+        return {
+            "gaps": gaps,
+            "open_count": sum(1 for gap in gaps if gap["status"] == "open"),
+        }
+
+    def resolve_teaching_gap(
+        self,
+        actor_id: str,
+        gap_id: int,
+        *,
+        now: datetime | None = None,
+        ip: str = "",
+    ) -> dict[str, Any]:
+        profile = require_profile(self.repository, actor_id)
+        if profile.role not in (Role.TEACHER, Role.ADMIN):
+            raise Forbidden("仅教师账号可以处理资料缺口", rule="PR-05")
+        row = self.repository.get_question_gap(int(gap_id))
+        if row is None:
+            raise NotFound("反馈记录不存在")
+        if profile.role == Role.TEACHER and not self.repository.is_member(
+            int(row["course_id"]), actor_id, "teacher"
+        ):
+            raise Forbidden("只能处理自己所授课程的资料缺口", rule="PR-05")
+        timestamp = now or self.clock.now()
+        if row["status"] != "resolved":
+            self.repository.resolve_question_gap(int(gap_id), actor_id, timestamp)
+            self.audit.write(
+                actor_id=actor_id,
+                actor_role=profile.role.value,
+                action="gap.resolve",
+                target_type="question_gap",
+                target_id=str(gap_id),
+                details={"course_id": int(row["course_id"])},
+                ip=ip,
+                now=timestamp,
+            )
+        return {"id": int(gap_id), "status": "resolved"}

@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 差异化深化：资料缺口反馈闭环 + 课程资料自测与错题本（feature/rag-qa-engine，app v9）
+
+围绕“为什么学生不直接问 DeepSeek”新增两项通用对话没有的能力：
+
+- **资料缺口反馈闭环**：新增 `question_gaps` 表。拒答（`mode=refused`）回答下方出现「反馈资料缺口给老师」，学生选择当前 Agent 内的官方课程、确认问题与补充说明后提交；同一学生对同一课程同一问题的未解决反馈幂等去重。接口：`POST /api/gaps`（学生，校验课程可见性）、`GET /api/teaching/gaps`（教师看自己所授课程 / 管理员看全部）、`POST /api/teaching/gaps/{id}/resolve`（教师只能处理自己的课程）。前端：`GapModal.tsx` + 教师工作台新增「学生反馈的资料缺口」列表与「已补充资料」按钮。
+- **课程资料自测与错题本**：新增 `quizzes` / `quiz_attempts` 表与纯函数模块 `domain/rag/quiz.py`。`POST /api/quizzes/generate` 用当前 Agent 课程检索片段让对话模型出 3–5 道单选题（严格 JSON 校验、答案不下发）；`POST /api/quizzes/{id}/submit` 服务端判分并返回逐题解析与出处引用；`GET /api/quizzes/wrongs` 聚合历次作答错题（按题干去重）；`GET /api/quizzes` 列出测验历史与最佳/最近得分。前端 `QuizModal.tsx` 与侧栏「课程自测」入口：主题输入、题量选择、作答、判分、解析、出处、错题本、历史重做。
+- 测试：新增 `tests/test_gaps_and_quiz.py`（缺口提交/去重/越权/教师隔离/处理、自测出题答案不泄露/判分/错题本/重做/跨用户隔离/无对话模型报错、解析函数校验），迁移测试更新到 app v9。
+
 ### 平台默认免费检索模型 + 教师自助开课/学生加入课程（feature/rag-qa-engine，app v8）
 
 **围绕“为什么用户不直接问 DeepSeek”补齐差异化**

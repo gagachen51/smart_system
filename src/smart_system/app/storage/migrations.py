@@ -410,6 +410,49 @@ _APP_V8 = (
     "CREATE UNIQUE INDEX IF NOT EXISTS ux_courses_invite_code ON courses(invite_code) WHERE invite_code <> ''",
 )
 
+# v9：资料缺口反馈闭环（学生反馈课程资料未覆盖的问题，教师查看并补充）
+# 与课程自测（基于课程资料生成的测验 + 作答记录，用于错题本）。
+_APP_V9 = (
+    """
+    CREATE TABLE IF NOT EXISTS question_gaps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        student_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        question TEXT NOT NULL CHECK (length(trim(question)) > 0),
+        note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+        created_at TEXT NOT NULL,
+        resolved_at TEXT,
+        resolved_by TEXT
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_question_gaps_course ON question_gaps(course_id, status, id)",
+    """
+    CREATE TABLE IF NOT EXISTS quizzes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        topic TEXT NOT NULL DEFAULT '',
+        questions_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_quizzes_account ON quizzes(account_id, workspace_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS quiz_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        quiz_id INTEGER NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        score INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL DEFAULT 0,
+        answers_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_quiz_attempts_account ON quiz_attempts(account_id, quiz_id, id)",
+)
+
 APP_MIGRATIONS = (
     Migration("app", 1, "course_catalog", _APP_V1),
     Migration("app", 2, "course_content_and_qa", _APP_V2),
@@ -419,5 +462,6 @@ APP_MIGRATIONS = (
     Migration("app", 6, "academic_term_and_bell_schedule", _APP_V6),
     Migration("app", 7, "onboarding_tour_state", _APP_V7),
     Migration("app", 8, "platform_defaults_and_course_invites", _APP_V8),
+    Migration("app", 9, "question_gaps_and_quizzes", _APP_V9),
 )
 MIGRATIONS = (*CORE_MIGRATIONS, *APP_MIGRATIONS)

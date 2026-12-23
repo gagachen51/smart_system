@@ -12,9 +12,11 @@ import {
   Copy,
   Edit3,
   FileText,
+  Flag,
   FolderKanban,
   GraduationCap,
   Library,
+  ListChecks,
   Loader2,
   LogOut,
   Menu,
@@ -31,6 +33,8 @@ import {
 import { api, ApiError, setCsrf, setUnauthorizedHandler, streamChat } from './api';
 import CourseLibraryModal from './CourseLibraryModal';
 import AdminConsole from './AdminConsole';
+import GapModal from './GapModal';
+import QuizModal from './QuizModal';
 import Markdown from './Markdown';
 import OnboardingTour, { type TourStep } from './OnboardingTour';
 import SettingsModal from './SettingsModal';
@@ -428,6 +432,9 @@ function ChatApp({
   const [courseLibraryOpen, setCourseLibraryOpen] = useState(false);
   const [timetableOpen, setTimetableOpen] = useState(false);
   const [teachingOpen, setTeachingOpen] = useState(false);
+  const [quizOpen, setQuizOpen] = useState(false);
+  const [gapOpen, setGapOpen] = useState(false);
+  const [gapQuestion, setGapQuestion] = useState('');
   const [tourOpen, setTourOpen] = useState(false);
   const [tourTimetableTab, setTourTimetableTab] = useState<'table' | 'settings' | undefined>(undefined);
   const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
@@ -700,6 +707,8 @@ function ChatApp({
     setCourseLibraryOpen(false);
     setTimetableOpen(false);
     setTeachingOpen(false);
+    setQuizOpen(false);
+    setGapOpen(false);
     setTourTimetableTab(undefined);
     setWsMenuOpen(false);
   };
@@ -1019,6 +1028,10 @@ function ChatApp({
             <Library size={17} />
             <span>我的课程库</span>
           </button>
+          <button className="side-action" onClick={() => setQuizOpen(true)}>
+            <ListChecks size={17} />
+            <span>课程自测</span>
+          </button>
           {user?.role === 'teacher' && (
             <button className="side-action" onClick={() => setTeachingOpen(true)}>
               <GraduationCap size={17} />
@@ -1238,6 +1251,20 @@ function ChatApp({
                             <button className="msg-action" onClick={() => copyMessage(message.content)}>
                               <Copy size={13} /> 复制
                             </button>
+                            {message.mode === 'refused' && (
+                              <button
+                                className="msg-action gap-action"
+                                onClick={() => {
+                                  const previous = [...messages.slice(0, index)]
+                                    .reverse()
+                                    .find((item) => item.role === 'user');
+                                  setGapQuestion(previous?.content || '');
+                                  setGapOpen(true);
+                                }}
+                              >
+                                <Flag size={13} /> 反馈资料缺口给老师
+                              </button>
+                            )}
                           </div>
                         )}
 
@@ -1340,6 +1367,23 @@ function ChatApp({
         onChanged={() => {
           refreshWorkspaces().catch(() => undefined);
         }}
+      />
+      <GapModal
+        open={gapOpen}
+        courses={activeWorkspace?.courses || []}
+        question={gapQuestion}
+        onClose={() => setGapOpen(false)}
+        onToast={showToast}
+      />
+      <QuizModal
+        open={quizOpen}
+        onClose={() => setQuizOpen(false)}
+        onToast={showToast}
+        workspaceId={activeWsId}
+        workspaceName={activeWorkspace?.name || ''}
+        hasCourses={
+          (activeWorkspace?.courses?.length || 0) + (activeWorkspace?.custom_courses?.length || 0) > 0
+        }
       />
       {tourOpen && <OnboardingTour steps={tourSteps} onClose={finishTour} />}
       <Toast toast={toast} />

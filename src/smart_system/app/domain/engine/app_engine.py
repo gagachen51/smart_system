@@ -13,6 +13,7 @@ from .courses import CourseEngine
 from .documents import DocumentEngine
 from .management import ManagementEngine
 from .qa import QaEngine
+from .quiz import QuizEngine
 from .rag import RagEngine
 from .teaching import TeachingEngine
 
@@ -25,6 +26,7 @@ class AppEngine(
     RagEngine,
     AdminEngine,
     TeachingEngine,
+    QuizEngine,
 ):
     """One engine instance bound to one transaction."""
 

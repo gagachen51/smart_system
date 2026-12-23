@@ -1064,3 +1064,141 @@ class _RagRepository:
             """,
             (account_id,),
         ).fetchall()
+
+    # ------------------------------------------------------------------
+    # Question gaps (student -> teacher knowledge gap loop)
+    # ------------------------------------------------------------------
+    def find_open_gap(self, course_id: int, student_id: str, question: str) -> Any:
+        return self.connection.execute(
+            "SELECT id FROM question_gaps WHERE course_id = ? AND student_id = ? "
+            "AND question = ? AND status = 'open' LIMIT 1",
+            (course_id, student_id, question),
+        ).fetchone()
+
+    def insert_question_gap(
+        self, course_id: int, student_id: str, question: str, note: str, now: datetime
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO question_gaps (course_id, student_id, question, note, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (course_id, student_id, question, note, fmt_ts(now)),
+        )
+        return int(cursor.lastrowid)
+
+    def list_teacher_gaps(self, account_id: str | None) -> list[Any]:
+        base = """
+            SELECT g.id, g.course_id, g.student_id, g.question, g.note, g.status,
+                   g.created_at, g.resolved_at, g.resolved_by,
+                   c.name AS course_name, c.code AS course_code,
+                   p.display_name AS student_name
+            FROM question_gaps g
+            JOIN courses c ON c.id = g.course_id
+            LEFT JOIN account_profiles p ON p.account_id = g.student_id
+        """
+        if account_id is None:
+            return self.connection.execute(
+                base + " ORDER BY CASE g.status WHEN 'open' THEN 0 ELSE 1 END, g.id DESC LIMIT 100"
+            ).fetchall()
+        return self.connection.execute(
+            base
+            + """
+            JOIN course_members t
+              ON t.course_id = g.course_id AND t.relation = 'teacher' AND t.account_id = ?
+            ORDER BY CASE g.status WHEN 'open' THEN 0 ELSE 1 END, g.id DESC
+            LIMIT 100
+            """,
+            (account_id,),
+        ).fetchall()
+
+    def get_question_gap(self, gap_id: int) -> Any:
+        return self.connection.execute(
+            "SELECT * FROM question_gaps WHERE id = ?", (gap_id,)
+        ).fetchone()
+
+    def resolve_question_gap(self, gap_id: int, actor_id: str, now: datetime) -> None:
+        self.connection.execute(
+            "UPDATE question_gaps SET status = 'resolved', resolved_at = ?, resolved_by = ? "
+            "WHERE id = ?",
+            (fmt_ts(now), actor_id, gap_id),
+        )
+
+    # ------------------------------------------------------------------
+    # Quizzes and attempts
+    # ------------------------------------------------------------------
+    def insert_quiz(
+        self,
+        account_id: str,
+        workspace_id: int | None,
+        title: str,
+        topic: str,
+        questions_json: str,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO quizzes (account_id, workspace_id, title, topic, questions_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (account_id, workspace_id, title, topic, questions_json, fmt_ts(now)),
+        )
+        return int(cursor.lastrowid)
+
+    def get_quiz(self, quiz_id: int) -> Any:
+        return self.connection.execute(
+            "SELECT * FROM quizzes WHERE id = ?", (quiz_id,)
+        ).fetchone()
+
+    def list_quizzes(self, account_id: str, workspace_id: int | None = None) -> list[Any]:
+        sql = """
+            SELECT q.*,
+                   (SELECT COUNT(*) FROM quiz_attempts a WHERE a.quiz_id = q.id) AS attempts,
+                   (SELECT MAX(a.score) FROM quiz_attempts a WHERE a.quiz_id = q.id) AS best_score,
+                   (SELECT a.score FROM quiz_attempts a WHERE a.quiz_id = q.id
+                     ORDER BY a.id DESC LIMIT 1) AS last_score,
+                   (SELECT a.total FROM quiz_attempts a WHERE a.quiz_id = q.id
+                     ORDER BY a.id DESC LIMIT 1) AS last_total
+            FROM quizzes q WHERE q.account_id = ?
+        """
+        params: list[Any] = [account_id]
+        if workspace_id is not None:
+            sql += " AND q.workspace_id = ?"
+            params.append(int(workspace_id))
+        sql += " ORDER BY q.id DESC LIMIT 20"
+        return self.connection.execute(sql, params).fetchall()
+
+    def insert_quiz_attempt(
+        self,
+        quiz_id: int,
+        account_id: str,
+        score: int,
+        total: int,
+        answers_json: str,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO quiz_attempts (quiz_id, account_id, score, total, answers_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (quiz_id, account_id, int(score), int(total), answers_json, fmt_ts(now)),
+        )
+        return int(cursor.lastrowid)
+
+    def list_attempts_with_quiz(
+        self, account_id: str, workspace_id: int | None = None
+    ) -> list[Any]:
+        sql = """
+            SELECT a.id AS attempt_id, a.quiz_id, a.score, a.total, a.answers_json,
+                   a.created_at, q.title AS quiz_title, q.topic AS quiz_topic,
+                   q.questions_json, q.workspace_id
+            FROM quiz_attempts a JOIN quizzes q ON q.id = a.quiz_id
+            WHERE a.account_id = ?
+        """
+        params: list[Any] = [account_id]
+        if workspace_id is not None:
+            sql += " AND q.workspace_id = ?"
+            params.append(int(workspace_id))
+        sql += " ORDER BY a.id DESC LIMIT 50"
+        return self.connection.execute(sql, params).fetchall()

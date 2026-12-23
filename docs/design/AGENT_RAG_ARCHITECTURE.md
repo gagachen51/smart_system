@@ -1,4 +1,4 @@
-# 课程 Agent 与 RAG 架构（app v8）
+# 课程 Agent 与 RAG 架构（app v9）
 
 ## 1. 产品定位
 
@@ -86,7 +86,7 @@ RagEngine (app/domain/engine/rag.py)
   - 校历/作息问答支持：现在第几周、什么时候开学、午休多久、一节课多久、第X节几点、一天几节课、几点上课/下课、完整作息时间表；
   - 未配置校历或作息时，日查询仍返回按星期匹配的课程，但会明确提示“未按周次过滤/未补齐时间”，并给出到「我的课表 → 校历与作息」设置的引导。
 
-## 6. 数据模型（APP_V8）
+## 6. 数据模型（APP_V9）
 
 | 表 | 用途 |
 |---|---|
@@ -103,6 +103,9 @@ RagEngine (app/domain/engine/rag.py)
 | `account_profiles`（扩展） | 账号角色/昵称；`tour_completed_version` / `tour_completed_at` 记录新手导览完成状态与时间 |
 | `platform_providers` | 平台默认检索模型：`kind`（embedding / rerank）、名称、协议类型、Base URL、API Key 密文、模型名、extra、启用标记、更新时间 |
 | `courses.invite_code` | 教师课程邀请码（8 位，唯一部分索引），教师自助开课生成，学生凭码加入 |
+| `question_gaps` | 资料缺口反馈：课程、学生、问题、补充说明、状态（open / resolved）、解决人与时间 |
+| `quizzes` | 基于课程资料生成的测验：账号、工作区、标题、主题、题目 JSON（含答案、解析、出处引用） |
+| `quiz_attempts` | 自测作答记录：测验、账号、得分、总数、每题选择与对错 JSON |
 
 Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 `source_type/source_id/course_id/user_course_id/workspace_id/document_id`；本地模式目录由 `SMART_SYSTEM_QDRANT_PATH` 指定。
 
@@ -139,6 +142,13 @@ Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 
 | GET | `/teaching/courses` | 教师：我的授课课程（含邀请码、资料与学生统计） |
 | POST | `/teaching/courses` | 教师：自助开课并生成邀请码 |
 | POST | `/courses/join` | 学生：凭邀请码加入课程，或直接加入公开课 |
+| POST | `/gaps` | 学生：反馈课程资料缺口（校验课程可见、幂等去重） |
+| GET | `/teaching/gaps` | 教师：自己所授课程 / 管理员：全部资料缺口 |
+| POST | `/teaching/gaps/{id}/resolve` | 教师：标记资料缺口已补充解决 |
+| POST | `/quizzes/generate` | 生成基于 Agent 课程资料的单选自测（题目不含答案） |
+| GET | `/quizzes` | 我的测验历史与最近/最佳得分 |
+| POST | `/quizzes/{id}/submit` | 提交答案，服务端判分并返回解析与出处 |
+| GET | `/quizzes/wrongs` | 错题本（按题干去重聚合历次错题） |
 | POST | `/onboarding/complete` | 标记导览完成或跳过（写审计；之后不再自动弹出） |
 | POST | `/timetable`、PUT/DELETE `/timetable/{id}` | 单条课表增改删 |
 | POST | `/timetable/parse` | 文本 / 表格 JSON 智能解析预览 |

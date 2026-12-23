@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   FileText,
+  Flag,
   GraduationCap,
   Loader2,
   Plus,
@@ -45,6 +46,22 @@ interface MemberRow {
   status: string;
 }
 
+interface GapRow {
+  id: number;
+  course_id: number;
+  course_name: string;
+  student_id: string;
+  student_name: string;
+  question: string;
+  note: string;
+  status: string;
+  created_at: string;
+}
+
+function shortDate(value: string): string {
+  return (value || '').replace('T', ' ').slice(0, 16);
+}
+
 const STATUS_LABELS: Record<string, string> = {
   published: '已发布',
   pending_review: '待发布',
@@ -71,6 +88,7 @@ export default function TeachingModal({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [members, setMembers] = useState<MemberRow[]>([]);
+  const [gaps, setGaps] = useState<GapRow[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busy, setBusy] = useState('');
   const [form, setForm] = useState({ code: '', name: '', term: '2026 秋', visibility: 'enrolled' });
@@ -104,18 +122,34 @@ export default function TeachingModal({
   const loadDetail = async (courseId: number) => {
     setDetailLoading(true);
     try {
-      const [docData, memberData] = await Promise.all([
+      const [docData, memberData, gapData] = await Promise.all([
         api<{ documents: DocumentRow[] }>(`/courses/${courseId}/documents`),
         api<{ members: MemberRow[] }>(`/courses/${courseId}/members`),
+        api<{ gaps: GapRow[] }>('/teaching/gaps'),
       ]);
       setDocuments(docData.documents || []);
       setMembers(memberData.members || []);
+      setGaps(gapData.gaps || []);
     } catch (err: any) {
       setDocuments([]);
       setMembers([]);
+      setGaps([]);
       if (err?.status !== 403) onToast(err.message || '加载课程内容失败', true);
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const resolveGap = async (gap: GapRow) => {
+    setBusy('gap-' + gap.id);
+    try {
+      await api(`/teaching/gaps/${gap.id}/resolve`, { method: 'POST' });
+      onToast('已标记为补充解决，建议把相关资料发布到课程里');
+      if (selected) await loadDetail(selected.id);
+    } catch (err: any) {
+      onToast(err.message || '处理失败', true);
+    } finally {
+      setBusy('');
     }
   };
 
@@ -493,6 +527,51 @@ export default function TeachingModal({
                         ))
                       )}
                     </div>
+
+                    {(() => {
+                      const courseGaps = gaps.filter((gap) => gap.course_id === selected.id);
+                      const openGaps = courseGaps.filter((gap) => gap.status === 'open');
+                      return (
+                        <>
+                          <div className="teach-section-head">
+                            <span>
+                              <Flag size={14} /> 学生反馈的资料缺口
+                            </span>
+                            <em>{openGaps.length} 条待补充 · 共 {courseGaps.length} 条</em>
+                          </div>
+                          {courseGaps.length === 0 ? (
+                            <div className="empty-inline small">
+                              暂无反馈。学生在对话里遇到资料没覆盖的问题时，可以一键反馈到这里。
+                            </div>
+                          ) : (
+                            <div className="teach-gaps">
+                              {courseGaps.map((gap) => (
+                                <div key={gap.id} className={'teach-gap' + (gap.status === 'resolved' ? ' done' : '')}>
+                                  <div className="teach-gap-body">
+                                    <strong>{gap.question}</strong>
+                                    <small>
+                                      {gap.student_name}（{gap.student_id}）· {shortDate(gap.created_at)}
+                                    </small>
+                                    {gap.note && <span>补充说明：{gap.note}</span>}
+                                  </div>
+                                  {gap.status === 'open' ? (
+                                    <button
+                                      className="btn primary xs"
+                                      disabled={busy === 'gap-' + gap.id}
+                                      onClick={() => void resolveGap(gap)}
+                                    >
+                                      <CheckCircle2 size={12} /> 已补充资料
+                                    </button>
+                                  ) : (
+                                    <span className="mini-tag">已解决</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </>
                 )}
               </section>
