@@ -243,9 +243,23 @@ export default function QuizModal({
 
             {tab === 'quiz' && !quiz && (
               <div className="quiz-prep">
-                <div className="quiz-prep-head">
-                  <Sparkles size={15} /> 当前 Agent：{workspaceName || '未选择'}
+                <div className="quiz-hero">
+                  <div className="quiz-hero-icon">
+                    <ClipboardCheck size={24} />
+                  </div>
+                  <div className="quiz-hero-text">
+                    <h3>用课程资料测一测</h3>
+                    <p>
+                      当前 Agent：{workspaceName || '未选择'} · 题目只取自它的课程资料，做错自动进错题本
+                    </p>
+                  </div>
+                  <div className="quiz-hero-badges">
+                    <span><BookOpen size={12} /> 仅课程资料</span>
+                    <span><CheckCircle2 size={12} /> 自动判分</span>
+                    <span><RefreshCw size={12} /> 错题回顾</span>
+                  </div>
                 </div>
+
                 {!hasCourses && (
                   <div className="platform-default-hint muted">
                     <BookOpen size={15} />
@@ -255,30 +269,57 @@ export default function QuizModal({
                     </div>
                   </div>
                 )}
+
                 <form className="quiz-form" onSubmit={generate}>
-                  <label className="field">
-                    <span>出题主题（留空 = 整门课程重点）</span>
-                    <input
-                      value={topic}
-                      maxLength={80}
-                      placeholder="例如：B+ 树索引、第三章 需求分析…"
-                      onChange={(event) => setTopic(event.target.value)}
-                    />
-                  </label>
-                  <label className="field quiz-count-field">
-                    <span>题量</span>
-                    <select value={count} onChange={(event) => setCount(Number(event.target.value))}>
-                      {[3, 4, 5].map((value) => (
-                        <option key={value} value={value}>
-                          {value} 道单选
-                        </option>
+                  <div className="quiz-form-main">
+                    <label className="field">
+                      <span>出题主题（留空 = 整门课程重点）</span>
+                      <input
+                        value={topic}
+                        maxLength={80}
+                        placeholder="例如：B+ 树索引、第三章 需求分析…"
+                        onChange={(event) => setTopic(event.target.value)}
+                      />
+                    </label>
+                    <div className="quiz-topic-chips">
+                      {['', '核心概念', '易错点', '重点章节'].map((item) => (
+                        <button
+                          key={item || 'all'}
+                          type="button"
+                          className={'quiz-topic-chip' + (topic === item ? ' active' : '')}
+                          onClick={() => setTopic(item)}
+                        >
+                          {item || '整门课重点'}
+                        </button>
                       ))}
-                    </select>
-                  </label>
-                  <button className="btn primary" type="submit" disabled={generating || !workspaceId || !hasCourses}>
+                    </div>
+                  </div>
+
+                  <div className="quiz-form-side">
+                    <span className="quiz-side-label">题量</span>
+                    <div className="quiz-count-pills" role="group" aria-label="题量">
+                      {[3, 4, 5].map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          className={'quiz-count-pill' + (count === value ? ' active' : '')}
+                          onClick={() => setCount(value)}
+                        >
+                          {value} 题
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    className="btn primary quiz-generate-btn"
+                    type="submit"
+                    disabled={generating || !workspaceId || !hasCourses}
+                  >
                     {generating ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
                     {generating ? '正在检索资料并出题…' : '生成自测题'}
                   </button>
+                  <p className="quiz-generate-hint">生成通常需要几秒；每道题都带可核对的课程资料出处。</p>
                 </form>
 
                 {history.length > 0 && (
