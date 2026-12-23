@@ -28,7 +28,7 @@ SMART_SYSTEM_DEMO_MODE=true python scripts/seed_demo.py
 
 阶段 4 的页面为“课程列表 / 课程资料 / 检索问答”三个视图（登录后顶部导航切换）；接口见 [API 契约](design/API_CONTRACT.md)。管理员创建初始账号后，首次登录需要改密才能使用业务接口（阶段 3 既有行为）。
 
-## 课程 Agent 与 RAG（app v7）
+## 课程 Agent 与 RAG（app v8）
 
 - **注册与登录**：学生 / 教师在登录页切换到「注册」自行建号（账号 3–32 位字母/数字/`_ . -`，密码至少 8 位且满足三类字符）；管理员初始化与首登改密流程保留。
 - **课程 Agent**：原「工作区」在界面上称为 Agent；可在「当前 Agent」下拉中新建 / 配置，选择官方课程、我的自定义课程或课表识别出的课程，并补充个人资料。
@@ -36,6 +36,8 @@ SMART_SYSTEM_DEMO_MODE=true python scripts/seed_demo.py
 - **课表智能导入**：支持课表图片（本地 RapidOCR 离线识别并重建表格，配置 `extra.vision=true` 的视觉模型时优先识图）、Excel（xlsx）、CSV / TXT / MD / JSON 与粘贴文本；导入先返回预览，确认后批量写入。依赖 `python-multipart`、`openpyxl`、`pillow`、`rapidocr-onnxruntime` 已列入 `requirements.txt`。
 - **校历与作息**：在「我的课表 → 校历与作息」配置第一周开始日期、学期总周数、周次校准偏移，以及每天节数、第一节课时间、每节课时长、课间、午休位置与时长；系统自动生成每节课起止时间。设置后课表查询按当前周次过滤单双周/起止周并补齐上下课时间；未设置时提供明确提示。相关数据保存在 `academic_terms` 与 `bell_schedules`（app v6）。
 - **新手导览**：首次登录自动弹出 11 步高亮导览，可跳过此步或跳过教学；完成状态写入 `account_profiles.tour_completed_version`（app v7），之后不再自动弹出；侧栏「新手指引」可随时重看。
+- **平台默认检索模型**：运维后台「模型与用量」可配置平台默认向量（预置硅基流动 `BAAI/bge-m3`）与重排（`BAAI/bge-reranker-v2-m3`）模型，API Key 加密入库、仅显示掩码；未配置个人同类型模型的用户自动使用平台默认，配置个人服务后优先个人配置。对话模型仍由用户自行接入。
+- **教师自助开课**：教师账号在「教师工作台」自助开课并生成邀请码、上传并发布资料；学生凭邀请码加入或直接加入公开课；相关数据在 `courses.invite_code` 与 `platform_providers`（app v8）。
 - **管理员运维后台**：`admin` 账号登录后直接进入独立运维后台（概览 / 账号管理 / 知识库运维 / 模型与用量 / 系统状态 / 审计日志），不进入学习聊天界面；其余账号（学生 / 教师）界面不变。公开注册只开放学生 / 教师角色，管理员由 `python run.py init-admin` 初始化或由后台创建。模型接口地址在后台脱敏展示，API Key 始终不返回。
 - **模型服务**：登录后在「模型服务设置」中按类型（对话 / 向量 / 重排）添加服务商，支持连接测试与默认切换；API Key 使用 `SMART_SYSTEM_SECRET_KEY` 加密存入 SQLite，接口仅返回掩码。
 - **向量存储**：默认使用 Qdrant 本地嵌入模式（`SMART_SYSTEM_QDRANT_PATH`，默认 `var/qdrant`，同一时间只允许一个进程访问）；生产建议部署独立 Qdrant 服务并设置 `SMART_SYSTEM_QDRANT_URL` 与 `SMART_SYSTEM_QDRANT_API_KEY`。

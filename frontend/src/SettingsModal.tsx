@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, KeyRound, Plus, RefreshCw, Trash2, X, Zap } from 'lucide-react';
+import { Check, KeyRound, Plus, RefreshCw, Sparkles, Trash2, X, Zap } from 'lucide-react';
 import { api } from './api';
 import type { Provider } from './types';
 
@@ -40,8 +40,8 @@ const PRESETS: Record<Kind, Preset[]> = {
 const KIND_LABEL: Record<Kind, string> = { chat: '对话模型', embedding: '向量模型', rerank: '重排模型' };
 const KIND_DESC: Record<Kind, string> = {
   chat: '负责生成回答（OpenAI 兼容 /chat/completions）',
-  embedding: '负责把课程资料和问题转成向量，RAG 检索必需（/embeddings）',
-  rerank: '可选增强：对召回结果精排（/rerank），支持 SiliconFlow 等兼容接口',
+  embedding: '负责把课程资料和问题转成向量，RAG 语义检索必需（/embeddings）；平台默认可用，个人配置可覆盖',
+  rerank: '可选增强：按问题相关性精排召回结果（/rerank）；平台默认可用，个人配置可覆盖',
 };
 
 interface FormState {
@@ -81,6 +81,9 @@ export default function SettingsModal({
 }) {
   const [kind, setKind] = useState<Kind>('chat');
   const [providers, setProviders] = useState<Provider[]>([]);
+  const [platformDefaults, setPlatformDefaults] = useState<
+    Record<string, { available: boolean; name?: string; model?: string }>
+  >({});
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
   const [presetIndex, setPresetIndex] = useState(0);
@@ -90,8 +93,12 @@ export default function SettingsModal({
   const load = async () => {
     setLoading(true);
     try {
-      const data = await api<{ providers: Provider[] }>('/settings/providers');
+      const data = await api<{
+        providers: Provider[];
+        platform_defaults?: Record<string, { available: boolean; name?: string; model?: string }>;
+      }>('/settings/providers');
       setProviders(data.providers);
+      setPlatformDefaults(data.platform_defaults || {});
     } catch (err: any) {
       onToast(err.message || '加载模型配置失败', true);
     } finally {
@@ -270,6 +277,36 @@ export default function SettingsModal({
               ))}
             </div>
             <p className="kind-desc">{KIND_DESC[kind]}</p>
+
+            {kind !== 'chat' && platformDefaults[kind]?.available ? (
+              <div className="platform-default-hint">
+                <Sparkles size={15} />
+                <div>
+                  <strong>
+                    平台已提供默认{KIND_LABEL[kind]}：{platformDefaults[kind].name} · {platformDefaults[kind].model}
+                  </strong>
+                  <span>
+                    无需配置即可直接使用；在下方添加你自己的服务并设为默认后会覆盖平台默认（个人配置优先）。
+                  </span>
+                </div>
+              </div>
+            ) : kind !== 'chat' ? (
+              <div className="platform-default-hint muted">
+                <Sparkles size={15} />
+                <div>
+                  <strong>平台暂未提供默认{KIND_LABEL[kind]}</strong>
+                  <span>请在下方添加一个{KIND_LABEL[kind]}，或使用本地 Ollama 等兼容接口。</span>
+                </div>
+              </div>
+            ) : (
+              <div className="platform-default-hint chat">
+                <Sparkles size={15} />
+                <div>
+                  <strong>对话模型由你自己接入</strong>
+                  <span>选一个预设并填入 API Key 即可；平台已提供免费的向量 / 重排默认模型，无需单独配置。</span>
+                </div>
+              </div>
+            )}
 
             {loading ? (
               <div className="loading-line">正在读取模型配置…</div>

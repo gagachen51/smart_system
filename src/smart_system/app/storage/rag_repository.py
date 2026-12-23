@@ -967,3 +967,100 @@ class _RagRepository:
             "schema_versions": schema,
             "journal_mode": journal_mode,
         }
+
+    # ------------------------------------------------------------------
+    # Platform default retrieval providers (embedding / rerank)
+    # ------------------------------------------------------------------
+    def list_platform_providers(self) -> list[Any]:
+        return self.connection.execute(
+            "SELECT * FROM platform_providers ORDER BY kind"
+        ).fetchall()
+
+    def get_platform_provider(self, kind: str) -> Any:
+        return self.connection.execute(
+            "SELECT * FROM platform_providers WHERE kind = ?", (kind,)
+        ).fetchone()
+
+    def upsert_platform_provider(
+        self,
+        kind: str,
+        *,
+        name: str,
+        provider_type: str,
+        base_url: str,
+        api_key_enc: str,
+        model: str,
+        extra_json: str,
+        enabled: bool,
+        now: datetime,
+    ) -> Any:
+        self.connection.execute(
+            """
+            INSERT INTO platform_providers (
+                kind, name, provider_type, base_url, api_key_enc, model,
+                extra_json, enabled, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(kind) DO UPDATE SET
+                name = excluded.name,
+                provider_type = excluded.provider_type,
+                base_url = excluded.base_url,
+                api_key_enc = excluded.api_key_enc,
+                model = excluded.model,
+                extra_json = excluded.extra_json,
+                enabled = excluded.enabled,
+                updated_at = excluded.updated_at
+            """,
+            (
+                kind,
+                name,
+                provider_type,
+                base_url,
+                api_key_enc,
+                model,
+                extra_json,
+                1 if enabled else 0,
+                fmt_ts(now),
+            ),
+        )
+        return self.get_platform_provider(kind)
+
+    def delete_platform_provider(self, kind: str) -> bool:
+        cursor = self.connection.execute(
+            "DELETE FROM platform_providers WHERE kind = ?", (kind,)
+        )
+        return cursor.rowcount == 1
+
+    # ------------------------------------------------------------------
+    # Teaching (teacher self-service courses) and course joining
+    # ------------------------------------------------------------------
+    def find_course_by_invite(self, invite_code: str) -> Any:
+        return self.connection.execute(
+            "SELECT * FROM courses WHERE invite_code = ? LIMIT 1", (invite_code,)
+        ).fetchone()
+
+    def set_course_invite_code(self, course_id: int, invite_code: str) -> None:
+        self.connection.execute(
+            "UPDATE courses SET invite_code = ? WHERE id = ?", (invite_code, course_id)
+        )
+
+    def teaching_courses(self, account_id: str | None) -> list[Any]:
+        base = """
+            SELECT c.id, c.code, c.name, c.term, c.visibility, c.invite_code,
+                   (SELECT COUNT(*) FROM documents d WHERE d.course_id = c.id) AS documents,
+                   (SELECT COUNT(*) FROM documents d
+                     WHERE d.course_id = c.id AND d.status = 'published') AS published_documents,
+                   (SELECT COUNT(*) FROM course_members m
+                     WHERE m.course_id = c.id AND m.relation = 'student') AS students
+            FROM courses c
+        """
+        if account_id is None:
+            return self.connection.execute(base + " ORDER BY c.id DESC").fetchall()
+        return self.connection.execute(
+            base
+            + """
+            JOIN course_members t
+              ON t.course_id = c.id AND t.relation = 'teacher' AND t.account_id = ?
+            ORDER BY c.id DESC
+            """,
+            (account_id,),
+        ).fetchall()

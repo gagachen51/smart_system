@@ -142,15 +142,20 @@ def agent_status(
     session: AuthSession = Depends(get_session),
     engine: AppEngine = Depends(read_engine),
 ) -> JSONResponse:
-    by_kind = engine.list_providers(session.account.id)["by_kind"]
-    missing = [kind for kind in ("chat", "embedding") if not by_kind.get(kind)]
+    runtime = {
+        kind: engine.provider_runtime(session.account.id, kind)
+        for kind in ("chat", "embedding", "rerank")
+    }
+    missing = [kind for kind in ("chat", "embedding") if runtime[kind] is None]
     return success(
         {
             "ready": not missing,
             "missing": missing,
-            "chat_configured": bool(by_kind.get("chat")),
-            "embedding_configured": bool(by_kind.get("embedding")),
-            "rerank_configured": bool(by_kind.get("rerank")),
+            "chat_configured": runtime["chat"] is not None,
+            "embedding_configured": runtime["embedding"] is not None,
+            "rerank_configured": runtime["rerank"] is not None,
+            "embedding_source": (runtime["embedding"] or {}).get("source"),
+            "rerank_source": (runtime["rerank"] or {}).get("source"),
         }
     )
 

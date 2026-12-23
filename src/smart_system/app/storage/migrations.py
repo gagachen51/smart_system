@@ -389,6 +389,27 @@ _APP_V7 = (
     "ALTER TABLE account_profiles ADD COLUMN tour_completed_at TEXT",
 )
 
+# v8：平台默认检索模型（向量 / 重排，免费模型由运维统一接入，用户可覆盖）
+# 与课程邀请码（教师自助开课，学生凭码或公开课加入）。
+_APP_V8 = (
+    """
+    CREATE TABLE IF NOT EXISTS platform_providers (
+        kind TEXT PRIMARY KEY CHECK (kind IN ('embedding', 'rerank')),
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        provider_type TEXT NOT NULL DEFAULT 'openai_compatible'
+            CHECK (provider_type IN ('openai_compatible', 'rerank_http')),
+        base_url TEXT NOT NULL CHECK (length(trim(base_url)) > 0),
+        api_key_enc TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL CHECK (length(trim(model)) > 0),
+        extra_json TEXT NOT NULL DEFAULT '{}',
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "ALTER TABLE courses ADD COLUMN invite_code TEXT NOT NULL DEFAULT ''",
+    "CREATE UNIQUE INDEX IF NOT EXISTS ux_courses_invite_code ON courses(invite_code) WHERE invite_code <> ''",
+)
+
 APP_MIGRATIONS = (
     Migration("app", 1, "course_catalog", _APP_V1),
     Migration("app", 2, "course_content_and_qa", _APP_V2),
@@ -397,5 +418,6 @@ APP_MIGRATIONS = (
     Migration("app", 5, "custom_courses_and_library", _APP_V5),
     Migration("app", 6, "academic_term_and_bell_schedule", _APP_V6),
     Migration("app", 7, "onboarding_tour_state", _APP_V7),
+    Migration("app", 8, "platform_defaults_and_course_invites", _APP_V8),
 )
 MIGRATIONS = (*CORE_MIGRATIONS, *APP_MIGRATIONS)

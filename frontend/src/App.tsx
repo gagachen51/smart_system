@@ -34,6 +34,7 @@ import AdminConsole from './AdminConsole';
 import Markdown from './Markdown';
 import OnboardingTour, { type TourStep } from './OnboardingTour';
 import SettingsModal from './SettingsModal';
+import TeachingModal from './TeachingModal';
 import TimetableModal from './TimetableModal';
 import WorkspaceModal from './WorkspaceModal';
 import type { AgentStatus, ChatMessage, Conversation, OnboardingState, User, Workspace } from './types';
@@ -426,6 +427,7 @@ function ChatApp({
   const [agentModalNew, setAgentModalNew] = useState(false);
   const [courseLibraryOpen, setCourseLibraryOpen] = useState(false);
   const [timetableOpen, setTimetableOpen] = useState(false);
+  const [teachingOpen, setTeachingOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourTimetableTab, setTourTimetableTab] = useState<'table' | 'settings' | undefined>(undefined);
   const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
@@ -697,6 +699,7 @@ function ChatApp({
     setWorkspaceModalOpen(false);
     setCourseLibraryOpen(false);
     setTimetableOpen(false);
+    setTeachingOpen(false);
     setTourTimetableTab(undefined);
     setWsMenuOpen(false);
   };
@@ -811,7 +814,7 @@ function ChatApp({
       id: 'settings',
       title: '模型服务设置：接入你自己的模型',
       description:
-        '添加对话模型、向量模型（RAG 必需）和可选的重排模型；支持 DeepSeek、OpenAI、通义、智谱、Kimi、SiliconFlow、Ollama 或任意 OpenAI 兼容接口。\n填写 Base URL、API Key 和模型名后点「测试连接」并设为默认；API Key 会加密保存。',
+        '你只需接入对话模型；向量模型与重排模型由平台默认免费提供（个人配置可覆盖）。\n支持 DeepSeek、OpenAI、通义、智谱、Kimi、SiliconFlow、Ollama 或任意兼容接口；填写 Base URL、API Key 和模型名后点「测试连接」并设为默认，API Key 会加密保存。',
       target: '[data-tour="settings-panel"]',
       placement: 'center',
       onEnter: () => {
@@ -1016,6 +1019,12 @@ function ChatApp({
             <Library size={17} />
             <span>我的课程库</span>
           </button>
+          {user?.role === 'teacher' && (
+            <button className="side-action" onClick={() => setTeachingOpen(true)}>
+              <GraduationCap size={17} />
+              <span>教师工作台</span>
+            </button>
+          )}
           <button className="side-action" onClick={() => setTourOpen(true)} data-tour="tour-guide">
             <Compass size={17} />
             <span>新手指引</span>
@@ -1093,13 +1102,23 @@ function ChatApp({
             <motion.div className="setup-banner" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
               <AlertCircle size={18} />
               <div>
-                <strong>还差一步：配置模型服务</strong>
+                <strong>
+                  {status.missing.length === 1 && status.missing[0] === 'chat' && status.embedding_configured
+                    ? '还差一步：接入对话模型'
+                    : '还差一步：配置模型服务'}
+                </strong>
                 <p>
-                  请在设置中添加
-                  {status.missing.includes('chat') && '对话模型（Chat）'}
-                  {status.missing.length === 2 && '和'}
-                  {status.missing.includes('embedding') && '向量模型（Embedding）'}
-                  ，之后即可进行 RAG 知识检索与问答。
+                  {status.missing.length === 1 && status.missing[0] === 'chat' && status.embedding_configured ? (
+                    '向量与重排已由平台默认模型提供，你只需在设置里添加自己的对话模型（如 DeepSeek、通义、Ollama）并填入 API Key，即可开始 RAG 知识检索与问答。'
+                  ) : (
+                    <>
+                      请在设置中添加
+                      {status.missing.includes('chat') && '对话模型（Chat）'}
+                      {status.missing.length === 2 && '和'}
+                      {status.missing.includes('embedding') && '向量模型（Embedding）'}
+                      ，之后即可进行 RAG 知识检索与问答。
+                    </>
+                  )}
                 </p>
               </div>
               <button className="btn primary sm" onClick={() => setSettingsOpen(true)}>
@@ -1313,6 +1332,14 @@ function ChatApp({
         onClose={() => setTimetableOpen(false)}
         onToast={showToast}
         activeTab={tourTimetableTab}
+      />
+      <TeachingModal
+        open={teachingOpen}
+        onClose={() => setTeachingOpen(false)}
+        onToast={showToast}
+        onChanged={() => {
+          refreshWorkspaces().catch(() => undefined);
+        }}
       />
       {tourOpen && <OnboardingTour steps={tourSteps} onClose={finishTour} />}
       <Toast toast={toast} />

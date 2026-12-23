@@ -1,4 +1,4 @@
-# 课程 Agent 与 RAG 架构（app v7）
+# 课程 Agent 与 RAG 架构（app v8）
 
 ## 1. 产品定位
 
@@ -86,7 +86,7 @@ RagEngine (app/domain/engine/rag.py)
   - 校历/作息问答支持：现在第几周、什么时候开学、午休多久、一节课多久、第X节几点、一天几节课、几点上课/下课、完整作息时间表；
   - 未配置校历或作息时，日查询仍返回按星期匹配的课程，但会明确提示“未按周次过滤/未补齐时间”，并给出到「我的课表 → 校历与作息」设置的引导。
 
-## 6. 数据模型（APP_V7）
+## 6. 数据模型（APP_V8）
 
 | 表 | 用途 |
 |---|---|
@@ -101,6 +101,8 @@ RagEngine (app/domain/engine/rag.py)
 | `academic_terms` | 校历：学期名称、第一周开始日期、总周数、周次校准偏移（每账号一条当前学期） |
 | `bell_schedules` | 作息时间：每天节数、第一节时间、每节时长、课间、午休位置/时长、生成的每节起止时间（每账号一条当前作息） |
 | `account_profiles`（扩展） | 账号角色/昵称；`tour_completed_version` / `tour_completed_at` 记录新手导览完成状态与时间 |
+| `platform_providers` | 平台默认检索模型：`kind`（embedding / rerank）、名称、协议类型、Base URL、API Key 密文、模型名、extra、启用标记、更新时间 |
+| `courses.invite_code` | 教师课程邀请码（8 位，唯一部分索引），教师自助开课生成，学生凭码加入 |
 
 Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 `source_type/source_id/course_id/user_course_id/workspace_id/document_id`；本地模式目录由 `SMART_SYSTEM_QDRANT_PATH` 指定。
 
@@ -130,6 +132,13 @@ Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 
 | GET | `/admin/knowledge` | 管理员：知识库快照（资料状态分布、切片与向量覆盖、课程与自定义课程列表） |
 | GET | `/admin/models` | 管理员：模型服务按类型统计与服务列表（接口地址脱敏，不含 API Key） |
 | GET | `/admin/system` | 管理员：运行环境、SQLite、Qdrant、检索参数快照 |
+| GET | `/admin/platform-providers` | 管理员：平台默认向量/重排配置（掩码）与预设 |
+| PUT | `/admin/platform-providers/{kind}` | 管理员：保存平台默认 embedding/rerank 服务（留空 Key 保留原值） |
+| POST | `/admin/platform-providers/{kind}/test` | 管理员：测试平台默认模型连接 |
+| DELETE | `/admin/platform-providers/{kind}` | 管理员：移除平台默认模型 |
+| GET | `/teaching/courses` | 教师：我的授课课程（含邀请码、资料与学生统计） |
+| POST | `/teaching/courses` | 教师：自助开课并生成邀请码 |
+| POST | `/courses/join` | 学生：凭邀请码加入课程，或直接加入公开课 |
 | POST | `/onboarding/complete` | 标记导览完成或跳过（写审计；之后不再自动弹出） |
 | POST | `/timetable`、PUT/DELETE `/timetable/{id}` | 单条课表增改删 |
 | POST | `/timetable/parse` | 文本 / 表格 JSON 智能解析预览 |
@@ -152,7 +161,7 @@ Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 
   - 我的课程库弹窗：官方课程、课表识别课程一键加入、自定义课程增改删（名称/代码/学期/简介/资料笔记）；
   - 课表弹窗：「课程表 / 校历与作息」两个 Tab。课程表 Tab 顶部显示未配置提示横幅或当前校历/作息状态；支持图片 / Excel 拖拽上传、文字/表格粘贴解析、识别预览、确认批量导入、手动添加与已录入列表。校历与作息 Tab 提供学期名称、第一周开始日期、总周数、周次校准，以及每天节数、第一节课时间、每节课时长、课间、午休位置/时长表单，实时预览每节起止时间与午休段；支持 Esc 关闭；
   - 模型设置弹窗（原有）；
-  - **运维后台**（`AdminConsole.tsx`）：管理员专属整页界面，与普通学生/教师界面完全分流；浅色侧栏 + 暖白卡片，六个分区：平台概览（6 张统计卡、最近操作时间线、运维入口）、账号管理（搜索/停用启用/重置密码）、知识库运维（切片与向量覆盖卡、资料状态分布、官方课程与自定义课程只读表、兜底新增课程）、模型与用量（三类服务统计与脱敏服务表）、系统状态（环境/数据库/向量库/检索参数快照）、审计日志（搜索表格）；`/api/auth/login` 与 `/api/auth/me` 返回 `role` 后由 `App.tsx` 按 `role === 'admin'` 切换；
+  - **运维后台**（`AdminConsole.tsx`）：管理员专属整页界面，与普通学生/教师界面完全分流；浅色侧栏 + 暖白卡片，六个分区：平台概览（6 张统计卡、最近操作时间线、运维入口）、账号管理（搜索/停用启用/重置密码）、知识库运维（切片与向量覆盖卡、资料状态分布、官方课程与自定义课程只读表、兜底新增课程）、模型与用量（三类服务统计与脱敏服务表）、系统状态（环境/数据库/向量库/检索参数快照）、审计日志（搜索表格）；`/api/auth/login` 与 `/api/auth/me` 返回 `role` 后由 `App.tsx` 按 `role === 'admin'` 切换；「模型与用量」含平台默认检索模型配置面板；
   - **新手导览**（`OnboardingTour.tsx`）：首次进入自动弹出（`/api/onboarding` 未完成时），11 步覆盖 Agent 切换、新对话、会话记录、课表导入、校历与作息、课程库、Agent 配置、模型设置、对话输入；遮罩高亮真实目标 + 自适应气泡，自动在各步骤打开/关闭对应弹窗，支持跳过此步/跳过教学/上一步/下一步/Esc、键盘方向键与进度条；完成后持久化，侧栏「新手指引」可随时重看。各弹窗顶部说明精简为一行摘要，详细操作交给导览。
 
 ## 9. 部署说明

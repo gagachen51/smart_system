@@ -5,6 +5,7 @@ import {
   CalendarClock,
   FileText,
   FolderPlus,
+  KeyRound,
   Library,
   Plus,
   Save,
@@ -49,6 +50,7 @@ export default function CourseLibraryModal({
   const [form, setForm] = useState<FormState>(emptyForm());
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState('');
+  const [joinCode, setJoinCode] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -70,6 +72,7 @@ export default function CourseLibraryModal({
     setForm(emptyForm());
     setShowForm(false);
     setBusy('');
+    setJoinCode('');
   }, [open]);
 
   const custom = library?.custom || [];
@@ -166,6 +169,47 @@ export default function CourseLibraryModal({
     }
   };
 
+  const joinByCode = async () => {
+    const code = joinCode.trim();
+    if (!code) {
+      onToast('请输入老师提供的课程邀请码', true);
+      return;
+    }
+    setBusy('join-code');
+    try {
+      const data = await api<{ course: { name: string }; already_member: boolean }>('/courses/join', {
+        method: 'POST',
+        body: { code },
+      });
+      onToast(
+        data.already_member
+          ? `你已经是「${data.course.name}」的成员`
+          : `已加入课程「${data.course.name}」，可在 Agent 配置中勾选它`,
+      );
+      setJoinCode('');
+      await load();
+      onChanged();
+    } catch (err: any) {
+      onToast(err.message || '加入课程失败', true);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const joinPublic = async (course: { id: number; name: string }) => {
+    setBusy('join-' + course.id);
+    try {
+      await api('/courses/join', { method: 'POST', body: { course_id: course.id } });
+      onToast(`已加入公开课「${course.name}」，可在 Agent 配置中勾选它`);
+      await load();
+      onChanged();
+    } catch (err: any) {
+      onToast(err.message || '加入课程失败', true);
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <AnimatePresence>
       {open && (
@@ -193,8 +237,36 @@ export default function CourseLibraryModal({
             <div className="library-layout" data-tour="course-library">
               <aside className="library-side">
                 <div className="section-label">
-                  <BookOpen size={15} /> 官方课程 <em className="muted">（管理员/教师发布，{official.length} 门）</em>
+                  <BookOpen size={15} /> 官方课程 <em className="muted">（老师 / 平台发布，{official.length} 门）</em>
                 </div>
+
+                <div className="join-by-code">
+                  <div className="join-code-caption">
+                    <KeyRound size={13} /> 有老师给的课程邀请码？
+                  </div>
+                  <div className="join-code-row">
+                    <input
+                      value={joinCode}
+                      onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
+                      placeholder="8 位邀请码"
+                      maxLength={12}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          void joinByCode();
+                        }
+                      }}
+                    />
+                    <button
+                      className="btn primary sm"
+                      disabled={busy === 'join-code' || !joinCode.trim()}
+                      onClick={() => void joinByCode()}
+                    >
+                      {busy === 'join-code' ? '加入中…' : '加入'}
+                    </button>
+                  </div>
+                </div>
+
                 {loading && !library ? (
                   <div className="empty-inline">加载中…</div>
                 ) : official.length === 0 ? (
@@ -203,10 +275,28 @@ export default function CourseLibraryModal({
                   <div className="library-official">
                     {official.map((course) => (
                       <div key={course.id} className="library-official-item">
-                        <strong>{course.name}</strong>
+                        <div className="official-item-head">
+                          <strong>{course.name}</strong>
+                          {course.joined ? (
+                            <span className="mini-tag">已加入</span>
+                          ) : course.visibility === 'public' ? (
+                            <span className="mini-tag ghost">公开课</span>
+                          ) : (
+                            <span className="mini-tag soft">需邀请码</span>
+                          )}
+                        </div>
                         <small>
-                          {course.code} · {course.term} · {course.visibility === 'public' ? '公开课' : '成员课'}
+                          {course.code} · {course.term}
                         </small>
+                        {!course.joined && course.can_join && (
+                          <button
+                            className="btn ghost xs join-public-btn"
+                            disabled={busy === 'join-' + course.id}
+                            onClick={() => void joinPublic(course)}
+                          >
+                            <Plus size={12} /> {busy === 'join-' + course.id ? '加入中…' : '直接加入公开课'}
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -379,7 +469,7 @@ export default function CourseLibraryModal({
             </div>
 
             <div className="modal-foot sticky">
-              <span className="muted small">自定义课程仅你自己可见；官方课程由管理员或任课教师维护。</span>
+              <span className="muted small">自定义课程仅你自己可见；官方课程由平台或任课教师发布，输入邀请码或加入公开课即可使用。</span>
               <span className="spacer" />
               <button className="btn ghost" onClick={onClose}>
                 完成

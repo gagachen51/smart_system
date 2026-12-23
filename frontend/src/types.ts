@@ -12,6 +12,8 @@ export interface Course {
   name: string;
   term: string;
   visibility: string;
+  joined?: boolean;
+  can_join?: boolean;
 }
 
 export interface CustomCourse {
@@ -187,6 +189,8 @@ export interface AgentStatus {
   chat_configured: boolean;
   embedding_configured: boolean;
   rerank_configured: boolean;
+  embedding_source?: 'user' | 'platform' | null;
+  rerank_source?: 'user' | 'platform' | null;
 }
 
 export interface OnboardingState {

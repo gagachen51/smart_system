@@ -113,10 +113,36 @@ class RagEngine:
             "api_key_hint": self.crypto.mask(key_plain) if self.crypto else "",
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
+            "source": "user",
         }
         if include_runtime:
             data["api_key"] = key_plain
         return data
+
+    def _platform_provider_runtime(self, kind: str) -> dict[str, Any] | None:
+        """Platform-provided free retrieval model (embedding / rerank) fallback."""
+        if kind not in {"embedding", "rerank"}:
+            return None
+        row = self.repository.get_platform_provider(kind)
+        if row is None or not row["enabled"]:
+            return None
+        key_plain = self.crypto.decrypt(row["api_key_enc"]) if self.crypto and row["api_key_enc"] else ""
+        return {
+            "id": 0,
+            "name": row["name"],
+            "kind": row["kind"],
+            "provider_type": row["provider_type"],
+            "base_url": row["base_url"],
+            "model": row["model"],
+            "extra": _parse_extra(row["extra_json"]),
+            "is_default": True,
+            "has_api_key": bool(row["api_key_enc"]),
+            "api_key_hint": self.crypto.mask(key_plain) if self.crypto else "",
+            "created_at": row["updated_at"],
+            "updated_at": row["updated_at"],
+            "source": "platform",
+            "api_key": key_plain,
+        }
 
     def list_providers(self, account_id: str) -> dict[str, Any]:
         require_profile(self.repository, account_id)
@@ -124,7 +150,22 @@ class RagEngine:
         groups: dict[str, list[dict[str, Any]]] = {"chat": [], "embedding": [], "rerank": []}
         for row in rows:
             groups.setdefault(row["kind"], []).append(self._provider_dict(row))
-        return {"providers": [self._provider_dict(row) for row in rows], "by_kind": groups}
+        platform_defaults: dict[str, dict[str, Any]] = {}
+        for kind in ("embedding", "rerank"):
+            runtime = self._platform_provider_runtime(kind)
+            if runtime is None:
+                platform_defaults[kind] = {"available": False}
+            else:
+                platform_defaults[kind] = {
+                    "available": True,
+                    "name": runtime["name"],
+                    "model": runtime["model"],
+                }
+        return {
+            "providers": [self._provider_dict(row) for row in rows],
+            "by_kind": groups,
+            "platform_defaults": platform_defaults,
+        }
 
     def _validate_provider_payload(self, payload: dict[str, Any], *, creating: bool) -> None:
         if creating or "name" in payload:
@@ -247,10 +288,12 @@ class RagEngine:
         )
 
     def provider_runtime(self, account_id: str, kind: str) -> dict[str, Any] | None:
+        """Resolve the model provider for a request: personal config first, then
+        platform-provided free embedding/rerank defaults."""
         row = self.repository.default_provider(account_id, kind)
-        if row is None:
-            return None
-        return self._provider_dict(row, include_runtime=True)
+        if row is not None:
+            return self._provider_dict(row, include_runtime=True)
+        return self._platform_provider_runtime(kind)
 
     def test_provider(self, account_id: str, provider_id: int) -> dict[str, Any]:
         require_profile(self.repository, account_id)
@@ -358,11 +401,22 @@ class RagEngine:
         return len(chunks)
 
     def list_course_library(self, account_id: str) -> dict[str, Any]:
-        require_profile(self.repository, account_id)
+        profile = require_profile(self.repository, account_id)
         visible = self._visible_courses(account_id)
+        member_ids = (
+            set(self.repository.member_course_ids(account_id, profile.role))
+            if profile.role != Role.ADMIN
+            else set()
+        )
         official = []
         official_names: set[str] = set()
         for course in visible.values():
+            joined = int(course.id) in member_ids
+            can_join = (
+                profile.role == Role.STUDENT
+                and not joined
+                and course.visibility.value == "public"
+            )
             official.append(
                 {
                     "id": int(course.id),
@@ -370,6 +424,8 @@ class RagEngine:
                     "name": course.name,
                     "term": course.term,
                     "visibility": str(course.visibility.value),
+                    "joined": joined,
+                    "can_join": can_join,
                 }
             )
             official_names.add(course.name.strip())

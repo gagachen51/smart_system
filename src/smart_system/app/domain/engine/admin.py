@@ -240,3 +240,156 @@ class AdminEngine:
                 "model_timeout_seconds": getattr(settings, "model_timeout_seconds", None) if settings is not None else None,
             },
         }
+
+    # ------------------------------------------------------------------
+    # Platform default retrieval models (free embedding / rerank)
+    # ------------------------------------------------------------------
+    PLATFORM_PRESETS: dict[str, dict[str, Any]] = {
+        "embedding": {
+            "name": "平台默认向量 · BGE-M3",
+            "base_url": "https://api.siliconflow.cn/v1",
+            "model": "BAAI/bge-m3",
+            "provider_type": "openai_compatible",
+            "note": "硅基流动免费向量模型；完成实名认证后创建 API Key 即可。用户未配置个人向量模型时自动使用。",
+        },
+        "rerank": {
+            "name": "平台默认重排 · BGE-Reranker",
+            "base_url": "https://api.siliconflow.cn/v1",
+            "model": "BAAI/bge-reranker-v2-m3",
+            "provider_type": "rerank_http",
+            "note": "硅基流动免费重排模型；可选增强，按问题相关性精排召回结果。用户个人重排配置优先。",
+        },
+    }
+
+    def _platform_dict(self, row: Any) -> dict[str, Any]:
+        key_plain = self.crypto.decrypt(row["api_key_enc"]) if self.crypto and row["api_key_enc"] else ""
+        try:
+            extra = json.loads(row["extra_json"] or "{}")
+        except ValueError:
+            extra = {}
+        return {
+            "kind": row["kind"],
+            "name": row["name"],
+            "provider_type": row["provider_type"],
+            "base_url": row["base_url"],
+            "model": row["model"],
+            "extra": extra if isinstance(extra, dict) else {},
+            "enabled": bool(row["enabled"]),
+            "has_api_key": bool(row["api_key_enc"]),
+            "api_key_hint": self.crypto.mask(key_plain) if self.crypto else "",
+            "updated_at": row["updated_at"],
+            "source": "platform",
+        }
+
+    def admin_platform_providers(self, actor_id: str) -> dict[str, Any]:
+        """Platform-provided retrieval defaults shown in the ops console."""
+        self._admin_profile(actor_id)
+        providers: dict[str, Any] = {}
+        for kind in ("embedding", "rerank"):
+            row = self.repository.get_platform_provider(kind)
+            providers[kind] = self._platform_dict(row) if row is not None else None
+        return {"providers": providers, "presets": self.PLATFORM_PRESETS}
+
+    def admin_save_platform_provider(
+        self,
+        actor_id: str,
+        kind: str,
+        payload: dict[str, Any],
+        *,
+        now: datetime | None = None,
+        ip: str = "",
+    ) -> dict[str, Any]:
+        actor = self._admin_profile(actor_id)
+        if kind not in {"embedding", "rerank"}:
+            raise ValidationFailed(
+                "平台默认仅支持向量模型（embedding）与重排模型（rerank）；对话模型由用户自行接入"
+            )
+        existing = self.repository.get_platform_provider(kind)
+        name = str(payload.get("name") or "").strip()
+        base_url = str(payload.get("base_url") or "").strip().rstrip("/")
+        model = str(payload.get("model") or "").strip()
+        if not name or len(name) > 60:
+            raise ValidationFailed("服务名称需为 1-60 个字符")
+        if not base_url.startswith(("http://", "https://")):
+            raise ValidationFailed("接口地址需以 http:// 或 https:// 开头")
+        if not model:
+            raise ValidationFailed("模型名不能为空")
+        provider_type = str(
+            payload.get("provider_type")
+            or (existing["provider_type"] if existing is not None else None)
+            or ("rerank_http" if kind == "rerank" else "openai_compatible")
+        )
+        if provider_type not in {"openai_compatible", "rerank_http"}:
+            raise ValidationFailed("不支持的服务协议类型")
+        extra = payload.get("extra") or {}
+        if not isinstance(extra, dict):
+            raise ValidationFailed("extra 必须是对象")
+        key_input = str(payload.get("api_key") or "").strip()
+        if key_input:
+            encrypted = self.crypto.encrypt(key_input)
+        else:
+            encrypted = existing["api_key_enc"] if existing is not None else ""
+        enabled = bool(payload.get("enabled", True))
+        timestamp = now or self.clock.now()
+        row = self.repository.upsert_platform_provider(
+            kind,
+            name=name,
+            provider_type=provider_type,
+            base_url=base_url,
+            api_key_enc=encrypted,
+            model=model,
+            extra_json=json.dumps(extra, ensure_ascii=False),
+            enabled=enabled,
+            now=timestamp,
+        )
+        self.audit.write(
+            actor_id=actor_id,
+            actor_role=actor.role.value,
+            action="platform_provider.update",
+            target_type="platform_provider",
+            target_id=kind,
+            details={
+                "kind": kind,
+                "name": name,
+                "model": model,
+                "base_url": base_url,
+                "enabled": enabled,
+                "key_updated": bool(key_input),
+            },
+            ip=ip,
+            now=timestamp,
+        )
+        return self._platform_dict(row)
+
+    def admin_test_platform_provider(self, actor_id: str, kind: str) -> dict[str, Any]:
+        self._admin_profile(actor_id)
+        if kind not in {"embedding", "rerank"}:
+            raise ValidationFailed("仅支持测试向量模型或重排模型")
+        runtime = self._platform_provider_runtime(kind)
+        if runtime is None:
+            raise NotFound("尚未配置该类型的平台默认模型")
+        return self.gateway.test(runtime)
+
+    def admin_delete_platform_provider(
+        self,
+        actor_id: str,
+        kind: str,
+        *,
+        now: datetime | None = None,
+        ip: str = "",
+    ) -> dict[str, Any]:
+        actor = self._admin_profile(actor_id)
+        if kind not in {"embedding", "rerank"}:
+            raise ValidationFailed("仅支持移除向量模型或重排模型")
+        deleted = self.repository.delete_platform_provider(kind)
+        self.audit.write(
+            actor_id=actor_id,
+            actor_role=actor.role.value,
+            action="platform_provider.delete",
+            target_type="platform_provider",
+            target_id=kind,
+            details={"deleted": deleted},
+            ip=ip,
+            now=now or self.clock.now(),
+        )
+        return {"kind": kind, "deleted": deleted}

@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 平台默认免费检索模型 + 教师自助开课/学生加入课程（feature/rag-qa-engine，app v8）
+
+**围绕“为什么用户不直接问 DeepSeek”补齐差异化**
+
+- **平台默认免费向量/重排模型（零配置 RAG）**：新增 `platform_providers` 表（embedding / rerank）与运维后台「模型与用量」配置面板：预置硅基流动免费 `BAAI/bge-m3` / `BAAI/bge-reranker-v2-m3`，支持保存、测试连接、启用/停用、移除、API Key 加密保存与掩码显示。
+- **个人配置优先、平台默认兜底**：`provider_runtime` 先取用户默认服务，没有则回落平台默认（仅 embedding / rerank）；对话模型继续由用户自己接入。`/api/settings/providers` 返回 `platform_defaults`；`/api/agent/status` 增加 `embedding_source` / `rerank_source` 并据此判定就绪；设置页增加平台默认提示与覆盖说明，聊天页待配置提示区分“只差对话模型”。
+- 新增运维接口：`GET /api/admin/platform-providers`、`PUT /api/admin/platform-providers/{kind}`、`POST /api/admin/platform-providers/{kind}/test`、`DELETE /api/admin/platform-providers/{kind}`（均校验 `role=admin`，审计不记密钥）。
+- **教师自助开课**：新增 `GET/POST /api/teaching/courses`；教师创建课程自动成为授课教师并生成 8 位邀请码（`courses.invite_code` + 唯一索引）；前端新增「教师工作台」弹窗：开课表单、我的课程、邀请码复制、上传并发布资料（Markdown / 纯文本自动切片）、资料状态与已加入学生列表。
+- **学生加入课程**：新增 `POST /api/courses/join`（`code` 邀请码不区分大小写 / `course_id` 仅公开课可直接加入，重复加入幂等）；`/api/course-library` 官方课程新增 `joined` / `can_join` 字段；前端「我的课程库」增加邀请码输入框、公开课直接加入按钮与已加入标签。
+- 测试：新增 `tests/test_platform_and_teaching.py`（平台默认模型配置/掩码/个人覆盖/状态与检索引用、教师开课/发布/学生邀请码与公开课加入/越权与重复校验），迁移测试更新到 app v8。
+
 ### 运营后台深化为运维后台（feature/rag-qa-engine，无新迁移）
 
 - 后台定位从“管理员管理课程”改为“平台运维”：导航为 平台概览 / 账号管理 / 知识库运维 / 模型与用量 / 系统状态 / 审计日志；官方课程移到「知识库运维」下作为教师自助开课前的兜底内容维护。

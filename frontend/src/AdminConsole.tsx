@@ -137,6 +137,39 @@ interface ModelsSnapshot {
   providers: ModelProviderRow[];
 }
 
+interface PlatformProviderConfig {
+  kind: string;
+  name: string;
+  provider_type: string;
+  base_url: string;
+  model: string;
+  enabled: boolean;
+  has_api_key: boolean;
+  api_key_hint: string;
+  updated_at: string;
+}
+
+interface PlatformPreset {
+  name: string;
+  base_url: string;
+  model: string;
+  provider_type: string;
+  note: string;
+}
+
+interface PlatformProvidersResponse {
+  providers: Record<'embedding' | 'rerank', PlatformProviderConfig | null>;
+  presets: Record<'embedding' | 'rerank', PlatformPreset>;
+}
+
+interface PlatformDraft {
+  name: string;
+  base_url: string;
+  api_key: string;
+  model: string;
+  enabled: boolean;
+}
+
 interface SystemSnapshot {
   env: string;
   db: { size_bytes: number; journal_mode: string; schema_versions: Record<string, number> };
@@ -264,6 +297,12 @@ export default function AdminConsole({
   const [knowledge, setKnowledge] = useState<KnowledgeSnapshot | null>(null);
   const [models, setModels] = useState<ModelsSnapshot | null>(null);
   const [systemInfo, setSystemInfo] = useState<SystemSnapshot | null>(null);
+  const [platform, setPlatform] = useState<PlatformProvidersResponse | null>(null);
+  const [platformDrafts, setPlatformDrafts] = useState<Record<'embedding' | 'rerank', PlatformDraft>>({
+    embedding: { name: '', base_url: '', api_key: '', model: '', enabled: true },
+    rerank: { name: '', base_url: '', api_key: '', model: '', enabled: true },
+  });
+  const [platformBusy, setPlatformBusy] = useState('');
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [accountQuery, setAccountQuery] = useState('');
@@ -294,21 +333,105 @@ export default function AdminConsole({
     setEvents(data.events);
   }, []);
 
+  const applyPlatform = useCallback((data: PlatformProvidersResponse) => {
+    setPlatform(data);
+    const draftFor = (kind: 'embedding' | 'rerank'): PlatformDraft => {
+      const saved = data.providers[kind];
+      const preset = data.presets[kind];
+      return saved
+        ? { name: saved.name, base_url: saved.base_url, api_key: '', model: saved.model, enabled: saved.enabled }
+        : { name: preset.name, base_url: preset.base_url, api_key: '', model: preset.model, enabled: true };
+    };
+    setPlatformDrafts({ embedding: draftFor('embedding'), rerank: draftFor('rerank') });
+  }, []);
+
+  const loadPlatform = useCallback(async () => {
+    const data = await api<PlatformProvidersResponse>('/admin/platform-providers');
+    applyPlatform(data);
+  }, [applyPlatform]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
       if (section === 'overview') setOverview(await api<Overview>('/admin/overview'));
       else if (section === 'accounts') await loadAccounts();
       else if (section === 'knowledge') await loadCourses();
-      else if (section === 'models') setModels(await api<ModelsSnapshot>('/admin/models'));
-      else if (section === 'system') setSystemInfo(await api<SystemSnapshot>('/admin/system'));
+      else if (section === 'models') {
+        setModels(await api<ModelsSnapshot>('/admin/models'));
+        await loadPlatform();
+      } else if (section === 'system') setSystemInfo(await api<SystemSnapshot>('/admin/system'));
       else await loadAudit(auditQuery);
     } catch (err: any) {
       if (err?.status !== 401) showToast(err.message || '加载后台数据失败', true);
     } finally {
       setLoading(false);
     }
-  }, [section, auditQuery, loadAccounts, loadCourses, loadAudit, showToast]);
+  }, [section, auditQuery, loadAccounts, loadCourses, loadAudit, loadPlatform, showToast]);
+
+  const updatePlatformDraft = (kind: 'embedding' | 'rerank', patch: Partial<PlatformDraft>) => {
+    setPlatformDrafts((prev) => ({ ...prev, [kind]: { ...prev[kind], ...patch } }));
+  };
+
+  const savePlatform = async (kind: 'embedding' | 'rerank') => {
+    const draft = platformDrafts[kind];
+    if (!draft.name.trim() || !draft.base_url.trim() || !draft.model.trim()) {
+      showToast('请填写服务名称、接口地址和模型名', true);
+      return;
+    }
+    setPlatformBusy('save-' + kind);
+    try {
+      const body: Record<string, unknown> = {
+        name: draft.name.trim(),
+        base_url: draft.base_url.trim(),
+        model: draft.model.trim(),
+        enabled: draft.enabled,
+      };
+      if (draft.api_key.trim()) body.api_key = draft.api_key.trim();
+      await api(`/admin/platform-providers/${kind}`, { method: 'PUT', body });
+      showToast(kind === 'embedding' ? '平台默认向量模型已保存' : '平台默认重排模型已保存');
+      await loadPlatform();
+      setModels(await api<ModelsSnapshot>('/admin/models'));
+    } catch (err: any) {
+      showToast(err.message || '保存平台默认模型失败', true);
+    } finally {
+      setPlatformBusy('');
+    }
+  };
+
+  const testPlatform = async (kind: 'embedding' | 'rerank') => {
+    setPlatformBusy('test-' + kind);
+    try {
+      const result = await api<{ latency_ms: number; dim?: number }>(
+        `/admin/platform-providers/${kind}/test`,
+        { method: 'POST' },
+      );
+      showToast(
+        `平台默认${kind === 'embedding' ? '向量' : '重排'}模型连接成功 · ${result.latency_ms}ms` +
+          (result.dim ? ` · 维度 ${result.dim}` : ''),
+      );
+    } catch (err: any) {
+      showToast(err.message || '连接测试失败', true);
+    } finally {
+      setPlatformBusy('');
+    }
+  };
+
+  const removePlatform = async (kind: 'embedding' | 'rerank') => {
+    if (!window.confirm(`移除平台默认${kind === 'embedding' ? '向量' : '重排'}模型后，未配置个人服务的用户将无法使用该环节。确定移除？`)) {
+      return;
+    }
+    setPlatformBusy('remove-' + kind);
+    try {
+      await api(`/admin/platform-providers/${kind}`, { method: 'DELETE' });
+      showToast('平台默认模型已移除');
+      await loadPlatform();
+      setModels(await api<ModelsSnapshot>('/admin/models'));
+    } catch (err: any) {
+      showToast(err.message || '移除失败', true);
+    } finally {
+      setPlatformBusy('');
+    }
+  };
 
   useEffect(() => {
     void refresh();
@@ -837,6 +960,115 @@ export default function AdminConsole({
                   );
                 })}
               </div>
+
+              <section className="adm-panel">
+                <div className="adm-panel-head">
+                  <div className="adm-panel-title">
+                    <h2>平台默认检索模型</h2>
+                    <small>运维统一接入的免费向量 / 重排模型：学生无需配置即可用 RAG；用户自己配置了同类型服务时优先用个人配置</small>
+                  </div>
+                </div>
+                <div className="adm-platform-grid">
+                  {(['embedding', 'rerank'] as const).map((kind) => {
+                    const config = platform?.providers?.[kind];
+                    const draft = platformDrafts[kind];
+                    const preset = platform?.presets?.[kind];
+                    const title = kind === 'embedding' ? '平台默认向量模型' : '平台默认重排模型';
+                    return (
+                      <div key={kind} className="adm-platform-card">
+                        <div className="adm-platform-head">
+                          <div>
+                            <strong>{title}</strong>
+                            <span>{config ? (config.enabled ? '已配置并启用' : '已保存，未启用') : '尚未配置'}</span>
+                          </div>
+                          <span className={'adm-status ' + (config?.enabled ? 'on' : 'off')}>
+                            <i /> {config?.enabled ? '生效中' : '未生效'}
+                          </span>
+                        </div>
+                        {preset && <p className="adm-platform-note">{preset.note}</p>}
+                        <div className="adm-platform-fields">
+                          <label className="adm-field">
+                            <span>服务名称</span>
+                            <input
+                              value={draft.name}
+                              onChange={(event) => updatePlatformDraft(kind, { name: event.target.value })}
+                              placeholder={preset?.name}
+                            />
+                          </label>
+                          <label className="adm-field">
+                            <span>模型名</span>
+                            <input
+                              value={draft.model}
+                              onChange={(event) => updatePlatformDraft(kind, { model: event.target.value })}
+                              placeholder={preset?.model}
+                            />
+                          </label>
+                          <label className="adm-field span-2">
+                            <span>接口地址（Base URL）</span>
+                            <input
+                              value={draft.base_url}
+                              onChange={(event) => updatePlatformDraft(kind, { base_url: event.target.value })}
+                              placeholder={preset?.base_url}
+                            />
+                          </label>
+                          <label className="adm-field span-2">
+                            <span>
+                              API Key
+                              {config?.has_api_key ? `（已保存 ${config.api_key_hint}，留空保持不变）` : '（免费模型也需填平台申请的 Key）'}
+                            </span>
+                            <input
+                              type="password"
+                              autoComplete="off"
+                              value={draft.api_key}
+                              onChange={(event) => updatePlatformDraft(kind, { api_key: event.target.value })}
+                              placeholder="sk-..."
+                            />
+                          </label>
+                        </div>
+                        <div className="adm-platform-foot">
+                          <label className="check-row">
+                            <input
+                              type="checkbox"
+                              checked={draft.enabled}
+                              onChange={(event) => updatePlatformDraft(kind, { enabled: event.target.checked })}
+                            />
+                            <span>启用平台默认</span>
+                          </label>
+                          <div className="adm-row-actions">
+                            {config && (
+                              <button
+                                className="adm-btn sm ghost"
+                                disabled={platformBusy === 'test-' + kind}
+                                onClick={() => void testPlatform(kind)}
+                              >
+                                {platformBusy === 'test-' + kind ? <Loader2 size={12} className="spin" /> : null}
+                                测试连接
+                              </button>
+                            )}
+                            <button
+                              className="adm-btn sm solid"
+                              disabled={platformBusy === 'save-' + kind}
+                              onClick={() => void savePlatform(kind)}
+                            >
+                              {platformBusy === 'save-' + kind ? <Loader2 size={12} className="spin" /> : null}
+                              保存
+                            </button>
+                            {config && (
+                              <button
+                                className="adm-btn sm ghost"
+                                disabled={platformBusy === 'remove-' + kind}
+                                onClick={() => void removePlatform(kind)}
+                              >
+                                移除
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
 
               <section className="adm-panel">
                 <div className="adm-panel-head">

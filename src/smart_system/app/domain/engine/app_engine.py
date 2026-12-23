@@ -14,10 +14,17 @@ from .documents import DocumentEngine
 from .management import ManagementEngine
 from .qa import QaEngine
 from .rag import RagEngine
+from .teaching import TeachingEngine
 
 
 class AppEngine(
-    CourseEngine, ManagementEngine, DocumentEngine, QaEngine, RagEngine, AdminEngine
+    CourseEngine,
+    ManagementEngine,
+    DocumentEngine,
+    QaEngine,
+    RagEngine,
+    AdminEngine,
+    TeachingEngine,
 ):
     """One engine instance bound to one transaction."""
 
