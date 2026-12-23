@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, setCsrf, setUnauthorizedHandler, streamChat } from './api';
 import CourseLibraryModal from './CourseLibraryModal';
+import AdminConsole from './AdminConsole';
 import Markdown from './Markdown';
 import OnboardingTour, { type TourStep } from './OnboardingTour';
 import SettingsModal from './SettingsModal';
@@ -389,6 +390,10 @@ export default function App() {
         <Toast toast={toast} />
       </div>
     );
+  }
+
+  if (user!.role === 'admin') {
+    return <AdminConsole user={user!} onLogout={logout} showToast={showToast} toast={toast} />;
   }
 
   return <ChatApp user={user!} onLogout={logout} showToast={showToast} toast={toast} />;

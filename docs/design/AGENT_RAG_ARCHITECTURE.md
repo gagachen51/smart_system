@@ -122,6 +122,11 @@ Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 
 | GET | `/timetable` | 列出课表 |
 | GET/PUT | `/timetable/settings` | 读取 / 保存校历与作息配置（返回当前周次、学期状态、默认模板） |
 | GET | `/onboarding` | 当前账号的新手导览状态（已完成/版本/当前版本） |
+| GET | `/admin/overview` | 管理员：平台概览统计与最近审计（非管理员 403） |
+| GET | `/admin/accounts` | 管理员：账号列表（含角色、状态、Agent/会话/消息/自定义课程数量） |
+| POST | `/admin/accounts/{id}/status` | 管理员：停用 / 启用账号（立即失效会话，不可停用当前管理员） |
+| POST | `/admin/accounts/{id}/reset-password` | 管理员：重置密码并返回一次性临时密码（不写审计详情） |
+| GET | `/admin/audit` | 管理员：审计日志（`limit`、`q` 按操作人/动作/对象搜索） |
 | POST | `/onboarding/complete` | 标记导览完成或跳过（写审计；之后不再自动弹出） |
 | POST | `/timetable`、PUT/DELETE `/timetable/{id}` | 单条课表增改删 |
 | POST | `/timetable/parse` | 文本 / 表格 JSON 智能解析预览 |
@@ -144,6 +149,7 @@ Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 
   - 我的课程库弹窗：官方课程、课表识别课程一键加入、自定义课程增改删（名称/代码/学期/简介/资料笔记）；
   - 课表弹窗：「课程表 / 校历与作息」两个 Tab。课程表 Tab 顶部显示未配置提示横幅或当前校历/作息状态；支持图片 / Excel 拖拽上传、文字/表格粘贴解析、识别预览、确认批量导入、手动添加与已录入列表。校历与作息 Tab 提供学期名称、第一周开始日期、总周数、周次校准，以及每天节数、第一节课时间、每节课时长、课间、午休位置/时长表单，实时预览每节起止时间与午休段；支持 Esc 关闭；
   - 模型设置弹窗（原有）；
+  - **运营后台**（`AdminConsole.tsx`）：管理员专属整页界面（深绿侧栏 + 概览统计卡、账号表格操作、课程表单与列表、审计日志搜索表格），与普通学生/教师界面完全分流；`/api/auth/login` 与 `/api/auth/me` 返回 `role` 后由 `App.tsx` 按 `role === 'admin'` 切换；
   - **新手导览**（`OnboardingTour.tsx`）：首次进入自动弹出（`/api/onboarding` 未完成时），11 步覆盖 Agent 切换、新对话、会话记录、课表导入、校历与作息、课程库、Agent 配置、模型设置、对话输入；遮罩高亮真实目标 + 自适应气泡，自动在各步骤打开/关闭对应弹窗，支持跳过此步/跳过教学/上一步/下一步/Esc、键盘方向键与进度条；完成后持久化，侧栏「新手指引」可随时重看。各弹窗顶部说明精简为一行摘要，详细操作交给导览。
 
 ## 9. 部署说明

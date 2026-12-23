@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 管理员收窄为运营后台（feature/rag-qa-engine，无新迁移）
+
+- 管理员登录后进入独立「运营后台」（`frontend/src/AdminConsole.tsx`），不再进入学生聊天界面；普通学生 / 教师界面不变，也不显示后台入口。
+- 后台四个分区：平台概览（账号/课程/资料/Agent/会话/消息/模型服务统计 + 最近审计）、账号管理（搜索、停用/启用、重置密码；停用立即踢下线并禁止登录，重置后的临时密码只展示一次且首次登录强制改密；不可停用当前登录的管理员）、官方课程（新增、切换公开/仅选课可见）、审计日志（按操作人/动作/对象搜索）。
+- 新增管理员专属接口：`GET /api/admin/overview`、`GET /api/admin/accounts`、`POST /api/admin/accounts/{id}/status`、`POST /api/admin/accounts/{id}/reset-password`、`GET /api/admin/audit`；均校验 `role=admin`，非管理员返回 403；账号处置写审计日志（不记录临时密码）。
+- 登录与 `/api/auth/me` 返回的 `user` 增加 `role` 与 `display_name`（由业务档案解析），供前端分流管理员后台。
+- 注册接口仍只允许 `student` / `teacher`，管理员仅能由部署初始化或后台创建。
+- 测试：新增 `tests/test_admin_console.py`（概览与角色守卫、停用/启用/重置密码/审计筛选、管理员维护官方课程而学生越权 403）。
+
 ### 首次使用新手导览（feature/rag-qa-engine，app v7）
 
 - 新增 app v7 迁移：`account_profiles` 增加 `tour_completed_version` 与 `tour_completed_at`，按账号记录导览完成状态。

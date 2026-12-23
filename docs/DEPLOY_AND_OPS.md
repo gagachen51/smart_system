@@ -36,6 +36,7 @@ SMART_SYSTEM_DEMO_MODE=true python scripts/seed_demo.py
 - **课表智能导入**：支持课表图片（本地 RapidOCR 离线识别并重建表格，配置 `extra.vision=true` 的视觉模型时优先识图）、Excel（xlsx）、CSV / TXT / MD / JSON 与粘贴文本；导入先返回预览，确认后批量写入。依赖 `python-multipart`、`openpyxl`、`pillow`、`rapidocr-onnxruntime` 已列入 `requirements.txt`。
 - **校历与作息**：在「我的课表 → 校历与作息」配置第一周开始日期、学期总周数、周次校准偏移，以及每天节数、第一节课时间、每节课时长、课间、午休位置与时长；系统自动生成每节课起止时间。设置后课表查询按当前周次过滤单双周/起止周并补齐上下课时间；未设置时提供明确提示。相关数据保存在 `academic_terms` 与 `bell_schedules`（app v6）。
 - **新手导览**：首次登录自动弹出 11 步高亮导览，可跳过此步或跳过教学；完成状态写入 `account_profiles.tour_completed_version`（app v7），之后不再自动弹出；侧栏「新手指引」可随时重看。
+- **管理员运营后台**：`admin` 账号登录后直接进入独立运营后台（概览 / 账号管理 / 官方课程 / 审计日志），不进入学习聊天界面；其余账号（学生 / 教师）界面不变。公开注册只开放学生 / 教师角色，管理员由 `python run.py init-admin` 初始化或由后台创建。
 - **模型服务**：登录后在「模型服务设置」中按类型（对话 / 向量 / 重排）添加服务商，支持连接测试与默认切换；API Key 使用 `SMART_SYSTEM_SECRET_KEY` 加密存入 SQLite，接口仅返回掩码。
 - **向量存储**：默认使用 Qdrant 本地嵌入模式（`SMART_SYSTEM_QDRANT_PATH`，默认 `var/qdrant`，同一时间只允许一个进程访问）；生产建议部署独立 Qdrant 服务并设置 `SMART_SYSTEM_QDRANT_URL` 与 `SMART_SYSTEM_QDRANT_API_KEY`。
 - **前端**：React 产物位于 `src/smart_system/app/web/spa/`，由 `/` 直接托管；重新构建执行 `cd frontend && npm install && npm run build`。

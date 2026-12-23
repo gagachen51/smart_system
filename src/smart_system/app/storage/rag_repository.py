@@ -761,3 +761,63 @@ class _RagRepository:
             """,
             (int(version), fmt_ts(now), fmt_ts(now), account_id),
         )
+
+    # ------------------------------------------------------------------
+    # Operations console (admin) queries
+    # ------------------------------------------------------------------
+    def admin_overview_counts(self) -> dict[str, int]:
+        def count(table: str, where: str = "") -> int:
+            row = self.connection.execute(f"SELECT COUNT(*) AS c FROM {table} {where}").fetchone()
+            return int(row["c"])
+
+        return {
+            "accounts": count("core_accounts"),
+            "active_accounts": count("core_accounts", "WHERE status = 'active'"),
+            "disabled_accounts": count("core_accounts", "WHERE status = 'disabled'"),
+            "students": count("account_profiles", "WHERE role = 'student'"),
+            "teachers": count("account_profiles", "WHERE role = 'teacher'"),
+            "admins": count("account_profiles", "WHERE role = 'admin'"),
+            "courses": count("courses"),
+            "published_documents": count("documents", "WHERE status = 'published'"),
+            "documents": count("documents"),
+            "custom_courses": count("user_courses"),
+            "workspaces": count("workspaces"),
+            "conversations": count("conversations"),
+            "messages": count("messages"),
+            "timetable_entries": count("timetable_entries"),
+            "model_providers": count("model_providers"),
+            "audit_events": count("audit_logs"),
+        }
+
+    def admin_accounts_with_activity(self) -> list[Any]:
+        return self.connection.execute(
+            """
+            SELECT a.id AS account_id, a.status AS status, a.must_change_password AS mcp,
+                   a.created_at AS created_at, a.updated_at AS updated_at,
+                   p.role AS role, p.display_name AS display_name,
+                   (SELECT COUNT(*) FROM workspaces w WHERE w.account_id = a.id) AS workspaces,
+                   (SELECT COUNT(*) FROM conversations c WHERE c.account_id = a.id) AS conversations,
+                   (SELECT COUNT(*) FROM messages m
+                      JOIN conversations c2 ON c2.id = m.conversation_id
+                     WHERE c2.account_id = a.id) AS messages,
+                   (SELECT COUNT(*) FROM user_courses uc WHERE uc.account_id = a.id) AS custom_courses
+            FROM core_accounts a
+            LEFT JOIN account_profiles p ON p.account_id = a.id
+            ORDER BY a.created_at, a.id
+            """
+        ).fetchall()
+
+    def admin_audit_events(self, *, limit: int = 60, query: str = "") -> list[Any]:
+        sql = (
+            "SELECT id, actor_id, actor_role, action, target_type, target_id, result, "
+            "details_json, ip, created_at FROM audit_logs"
+        )
+        params: list[Any] = []
+        cleaned = str(query or "").strip()
+        if cleaned:
+            sql += " WHERE actor_id LIKE ? OR action LIKE ? OR target_id LIKE ? OR actor_role LIKE ?"
+            like = f"%{cleaned}%"
+            params.extend([like, like, like, like])
+        sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        params.append(int(limit))
+        return self.connection.execute(sql, params).fetchall()

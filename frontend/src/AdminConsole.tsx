@@ -1,0 +1,903 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Ban,
+  BookOpen,
+  Bot,
+  Check,
+  CheckCircle2,
+  Copy,
+  Cpu,
+  KeyRound,
+  LayoutDashboard,
+  Loader2,
+  LogOut,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  ScrollText,
+  Search,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
+import { api } from './api';
+import type { Course, User } from './types';
+
+type Section = 'overview' | 'accounts' | 'courses' | 'audit';
+
+interface AuditEvent {
+  id: string;
+  actor_id: string;
+  actor_role: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  result: string;
+  details: Record<string, unknown> | null;
+  ip: string;
+  created_at: string;
+}
+
+interface AdminAccount {
+  account_id: string;
+  role: string;
+  display_name: string;
+  status: string;
+  must_change_password: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  workspaces: number;
+  conversations: number;
+  messages: number;
+  custom_courses: number;
+}
+
+interface Counts {
+  accounts: number;
+  active_accounts: number;
+  disabled_accounts: number;
+  students: number;
+  teachers: number;
+  admins: number;
+  courses: number;
+  documents: number;
+  published_documents: number;
+  custom_courses: number;
+  workspaces: number;
+  conversations: number;
+  messages: number;
+  timetable_entries: number;
+  model_providers: number;
+  audit_events: number;
+}
+
+interface Overview {
+  counts: Counts;
+  recent_audit: AuditEvent[];
+  generated_at: string;
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  student: '学生',
+  teacher: '教师',
+  admin: '管理员',
+  unassigned: '未分配',
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  'account.disable': '停用账号',
+  'account.enable': '启用账号',
+  'account.reset_password': '重置密码',
+  'account.create': '创建账号',
+  'course.create': '创建课程',
+  'course.update': '更新课程',
+  'workspace.create': '创建 Agent',
+  'workspace.create_default': '初始化默认 Agent',
+  'workspace.update': '更新 Agent',
+  'onboarding.complete': '完成新手导览',
+  'chat.message': '发送消息',
+  'provider.create': '添加模型服务',
+  'provider.delete': '删除模型服务',
+};
+
+const SECTION_META: Record<Section, { title: string; sub: string }> = {
+  overview: {
+    title: '平台概览',
+    sub: '这里只负责平台运维与内容合规。学生的课程库、Agent、模型配置全部自助，不经过后台。',
+  },
+  accounts: {
+    title: '账号管理',
+    sub: '查看注册账号与学习活动，处置违规账号或帮助忘记密码的同学重置密码。',
+  },
+  courses: {
+    title: '官方课程',
+    sub: '维护平台公共课程目录；个人课程由学生、教师在自己的课程库里自助管理。',
+  },
+  audit: {
+    title: '审计日志',
+    sub: '关键操作只追加、不可修改：账号处置、课程维护、Agent 与模型配置变更都有记录。',
+  },
+};
+
+function actionLabel(action: string): string {
+  return ACTION_LABELS[action] || action;
+}
+
+function actionTone(action: string): string {
+  if (action.startsWith('account.')) return 'amber';
+  if (action.startsWith('course.')) return 'green';
+  if (action.startsWith('provider.')) return 'violet';
+  if (action.startsWith('workspace.') || action.startsWith('chat.')) return 'blue';
+  return 'slate';
+}
+
+function formatTime(value?: string | null): string {
+  if (!value) return '—';
+  return value.replace('T', ' ').slice(0, 16);
+}
+
+function detailsSummary(event: AuditEvent): string {
+  if (!event.details) return '';
+  return Object.entries(event.details)
+    .filter(([, value]) => value !== null && value !== undefined && value !== '')
+    .map(([key, value]) => `${key}：${typeof value === 'object' ? JSON.stringify(value) : String(value)}`)
+    .join(' · ')
+    .slice(0, 110);
+}
+
+export default function AdminConsole({
+  user,
+  onLogout,
+  showToast,
+  toast,
+}: {
+  user: User;
+  onLogout: () => void;
+  showToast: (message: string, error?: boolean) => void;
+  toast?: { message: string; error?: boolean } | null;
+}) {
+  const [section, setSection] = useState<Section>('overview');
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [accounts, setAccounts] = useState<AdminAccount[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [accountQuery, setAccountQuery] = useState('');
+  const [auditQuery, setAuditQuery] = useState('');
+  const [resetResult, setResetResult] = useState<{ account_id: string; password: string } | null>(null);
+  const [busyId, setBusyId] = useState('');
+  const [courseForm, setCourseForm] = useState({
+    code: '',
+    name: '',
+    term: '2026 秋',
+    visibility: 'enrolled',
+  });
+  const [creatingCourse, setCreatingCourse] = useState(false);
+
+  const loadOverview = useCallback(async () => {
+    setOverview(await api<Overview>('/admin/overview'));
+  }, []);
+
+  const loadAccounts = useCallback(async () => {
+    const data = await api<{ accounts: AdminAccount[] }>('/admin/accounts');
+    setAccounts(data.accounts);
+  }, []);
+
+  const loadCourses = useCallback(async () => {
+    const data = await api<{ courses: Course[] }>('/courses');
+    setCourses(data.courses);
+  }, []);
+
+  const loadAudit = useCallback(async (query = '') => {
+    const suffix = query.trim() ? `?limit=100&q=${encodeURIComponent(query.trim())}` : '?limit=100';
+    const data = await api<{ events: AuditEvent[] }>(`/admin/audit${suffix}`);
+    setEvents(data.events);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      if (section === 'overview') await loadOverview();
+      else if (section === 'accounts') await loadAccounts();
+      else if (section === 'courses') await loadCourses();
+      else await loadAudit(auditQuery);
+    } catch (err: any) {
+      if (err?.status !== 401) showToast(err.message || '加载后台数据失败', true);
+    } finally {
+      setLoading(false);
+    }
+  }, [section, auditQuery, loadOverview, loadAccounts, loadCourses, loadAudit, showToast]);
+
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section]);
+
+  const filteredAccounts = useMemo(() => {
+    const keyword = accountQuery.trim().toLowerCase();
+    if (!keyword) return accounts;
+    return accounts.filter((account) =>
+      [account.account_id, account.display_name, ROLE_LABELS[account.role] || account.role, account.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(keyword),
+    );
+  }, [accounts, accountQuery]);
+
+  const toggleAccountStatus = async (account: AdminAccount) => {
+    const next = account.status === 'active' ? 'disabled' : 'active';
+    if (next === 'disabled' && !window.confirm(`停用后「${account.account_id}」将无法登录，确定停用？`)) return;
+    setBusyId(account.account_id);
+    try {
+      await api(`/admin/accounts/${encodeURIComponent(account.account_id)}/status`, {
+        method: 'POST',
+        body: { status: next },
+      });
+      showToast(next === 'disabled' ? '账号已停用' : '账号已启用');
+      await loadAccounts();
+    } catch (err: any) {
+      showToast(err.message || '操作失败', true);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const resetPassword = async (account: AdminAccount) => {
+    if (!window.confirm(`重置「${account.account_id}」的密码？原密码和登录状态会立即失效。`)) return;
+    setBusyId(account.account_id);
+    try {
+      const data = await api<{ account_id: string; temporary_password: string; self: boolean }>(
+        `/admin/accounts/${encodeURIComponent(account.account_id)}/reset-password`,
+        { method: 'POST' },
+      );
+      setResetResult({ account_id: data.account_id, password: data.temporary_password });
+      if (data.self) {
+        window.setTimeout(() => onLogout(), 4000);
+      }
+      await loadAccounts();
+    } catch (err: any) {
+      showToast(err.message || '重置密码失败', true);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('已复制临时密码');
+    } catch {
+      showToast('复制失败，请手动选择密码文本', true);
+    }
+  };
+
+  const createCourse = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const code = courseForm.code.trim();
+    const name = courseForm.name.trim();
+    const term = courseForm.term.trim();
+    if (!code || !name || !term) {
+      showToast('请填写课程代码、名称和学期', true);
+      return;
+    }
+    setCreatingCourse(true);
+    try {
+      await api('/courses', {
+        method: 'POST',
+        body: { code, name, term, visibility: courseForm.visibility },
+      });
+      showToast('课程已创建');
+      setCourseForm({ code: '', name: '', term, visibility: courseForm.visibility });
+      await loadCourses();
+    } catch (err: any) {
+      showToast(err.message || '创建课程失败', true);
+    } finally {
+      setCreatingCourse(false);
+    }
+  };
+
+  const toggleCourseVisibility = async (course: Course) => {
+    const next = course.visibility === 'public' ? 'enrolled' : 'public';
+    setBusyId(`course-${course.id}`);
+    try {
+      await api(`/courses/${course.id}`, { method: 'PUT', body: { visibility: next } });
+      showToast(next === 'public' ? '已设为公开课程' : '已设为仅选课可见');
+      await loadCourses();
+    } catch (err: any) {
+      showToast(err.message || '更新课程失败', true);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const searchAudit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setLoading(true);
+    try {
+      await loadAudit(auditQuery);
+    } catch (err: any) {
+      showToast(err.message || '查询审计日志失败', true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const meta = SECTION_META[section];
+  const navItems: { id: Section; label: string; hint: string; icon: React.ReactNode }[] = [
+    { id: 'overview', label: '平台概览', hint: '数据与动态', icon: <LayoutDashboard size={17} /> },
+    { id: 'accounts', label: '账号管理', hint: '停用 / 重置密码', icon: <Users size={17} /> },
+    { id: 'courses', label: '官方课程', hint: '公共课程目录', icon: <BookOpen size={17} /> },
+    { id: 'audit', label: '审计日志', hint: '操作记录', icon: <ScrollText size={17} /> },
+  ];
+
+  return (
+    <div className="adm-app">
+      <aside className="adm-side">
+        <div className="adm-brand">
+          <div className="adm-brand-mark">
+            <ShieldCheck size={19} />
+          </div>
+          <div className="adm-brand-text">
+            <strong>知课</strong>
+            <span>运营后台</span>
+          </div>
+        </div>
+
+        <nav className="adm-nav">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              className={'adm-nav-btn' + (section === item.id ? ' active' : '')}
+              onClick={() => setSection(item.id)}
+            >
+              <span className="adm-nav-icon">{item.icon}</span>
+              <span className="adm-nav-text">
+                <strong>{item.label}</strong>
+                <small>{item.hint}</small>
+              </span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="adm-side-note">
+          <div className="adm-side-note-head">
+            <ShieldCheck size={13} /> 管理边界
+          </div>
+          <p>管理员只做运维与合规，不是课程管理员。学生和教师的课程、Agent 与模型都由本人自助。</p>
+        </div>
+
+        <div className="adm-side-foot">
+          <div className="adm-me">
+            <div className="adm-me-avatar">{(user.id || 'A').slice(0, 1).toUpperCase()}</div>
+            <div className="adm-me-text">
+              <strong>{user.id}</strong>
+              <span>运营管理员</span>
+            </div>
+          </div>
+          <button className="adm-logout" onClick={onLogout} title="退出登录">
+            <LogOut size={15} />
+            <span>退出</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="adm-main">
+        <header className="adm-top">
+          <div>
+            <span className="adm-kicker">Operations Console</span>
+            <h1>{meta.title}</h1>
+            <p>{meta.sub}</p>
+          </div>
+          <div className="adm-top-actions">
+            <button className="adm-refresh" onClick={() => void refresh()} disabled={loading}>
+              {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+              刷新
+            </button>
+          </div>
+        </header>
+
+        <div className="adm-body">
+          {section === 'overview' && (
+            <OverviewSection overview={overview} loading={loading} onGo={setSection} />
+          )}
+
+          {section === 'accounts' && (
+            <section className="adm-panel">
+              {resetResult && (
+                <div className="adm-reset-banner">
+                  <div className="adm-reset-icon">
+                    <KeyRound size={19} />
+                  </div>
+                  <div className="adm-reset-body">
+                    <strong>「{resetResult.account_id}」的临时密码（只展示一次）</strong>
+                    <div className="adm-reset-code-row">
+                      <code>{resetResult.password}</code>
+                      <button className="adm-btn solid" onClick={() => void copyText(resetResult.password)}>
+                        <Copy size={13} /> 复制密码
+                      </button>
+                    </div>
+                    <span>账号原密码与登录状态已失效；本人首次登录后会被要求修改密码。</span>
+                  </div>
+                  <button className="adm-icon-close" onClick={() => setResetResult(null)} title="关闭">
+                    ×
+                  </button>
+                </div>
+              )}
+
+              <div className="adm-panel-head">
+                <div className="adm-panel-title">
+                  <h2>全部账号</h2>
+                  <span className="adm-pill-count">{accounts.length}</span>
+                  <small>启用 {accounts.filter((a) => a.status === 'active').length} 个</small>
+                </div>
+                <label className="adm-search">
+                  <Search size={15} />
+                  <input
+                    value={accountQuery}
+                    onChange={(event) => setAccountQuery(event.target.value)}
+                    placeholder="搜索账号、昵称或角色"
+                  />
+                </label>
+              </div>
+
+              <div className="adm-table-wrap">
+                <table className="adm-table">
+                  <thead>
+                    <tr>
+                      <th>账号</th>
+                      <th>角色</th>
+                      <th>状态</th>
+                      <th>学习数据</th>
+                      <th>注册时间</th>
+                      <th className="align-right">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAccounts.map((account) => (
+                      <tr key={account.account_id}>
+                        <td>
+                          <div className="adm-account-cell">
+                            <span className={'adm-avatar role-' + account.role}>
+                              {(account.display_name || account.account_id || '?').slice(0, 1).toUpperCase()}
+                            </span>
+                            <div>
+                              <strong>{account.account_id}</strong>
+                              <small>
+                                {account.display_name}
+                                {account.must_change_password ? ' · 待改密' : ''}
+                              </small>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={'adm-role role-' + account.role}>
+                            {ROLE_LABELS[account.role] || account.role}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={'adm-status ' + (account.status === 'active' ? 'on' : 'off')}>
+                            <i /> {account.status === 'active' ? '正常' : '已停用'}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="adm-data-chips">
+                            <span>{account.workspaces} Agent</span>
+                            <span>{account.conversations} 会话</span>
+                            <span>{account.messages} 消息</span>
+                          </div>
+                        </td>
+                        <td className="adm-muted">{formatTime(account.created_at)}</td>
+                        <td>
+                          <div className="adm-row-actions">
+                            <button
+                              className={'adm-btn sm ' + (account.status === 'active' ? 'ghost' : 'green')}
+                              disabled={busyId === account.account_id}
+                              onClick={() => void toggleAccountStatus(account)}
+                            >
+                              {account.status === 'active' ? <Ban size={12} /> : <CheckCircle2 size={12} />}
+                              {account.status === 'active' ? '停用' : '启用'}
+                            </button>
+                            <button
+                              className="adm-btn sm ghost"
+                              disabled={busyId === account.account_id}
+                              onClick={() => void resetPassword(account)}
+                            >
+                              <KeyRound size={12} /> 重置密码
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {!filteredAccounts.length && (
+                      <tr>
+                        <td colSpan={6}>
+                          <div className="adm-empty">{loading ? '正在加载账号…' : '没有匹配的账号'}</div>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {section === 'courses' && (
+            <div className="adm-course-layout">
+              <form className="adm-course-form" onSubmit={createCourse}>
+                <div className="adm-form-head">
+                  <div className="adm-form-icon">
+                    <Plus size={16} />
+                  </div>
+                  <div>
+                    <h3>新增官方课程</h3>
+                    <p>创建后学生、教师可在官方课程列表中看到并按权限加入自己的 Agent。</p>
+                  </div>
+                </div>
+                <label className="adm-field">
+                  <span>课程代码</span>
+                  <input
+                    value={courseForm.code}
+                    onChange={(event) => setCourseForm({ ...courseForm, code: event.target.value })}
+                    placeholder="如 CS304"
+                    maxLength={32}
+                  />
+                </label>
+                <label className="adm-field">
+                  <span>课程名称</span>
+                  <input
+                    value={courseForm.name}
+                    onChange={(event) => setCourseForm({ ...courseForm, name: event.target.value })}
+                    placeholder="如 数据库原理"
+                    maxLength={120}
+                  />
+                </label>
+                <div className="adm-field-row">
+                  <label className="adm-field">
+                    <span>学期</span>
+                    <input
+                      value={courseForm.term}
+                      onChange={(event) => setCourseForm({ ...courseForm, term: event.target.value })}
+                      placeholder="如 2026 秋"
+                      maxLength={40}
+                    />
+                  </label>
+                  <label className="adm-field">
+                    <span>可见性</span>
+                    <select
+                      value={courseForm.visibility}
+                      onChange={(event) => setCourseForm({ ...courseForm, visibility: event.target.value })}
+                    >
+                      <option value="enrolled">仅选课可见</option>
+                      <option value="public">公开</option>
+                    </select>
+                  </label>
+                </div>
+                <button className="adm-btn solid wide" type="submit" disabled={creatingCourse}>
+                  {creatingCourse ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+                  创建课程
+                </button>
+              </form>
+
+              <section className="adm-panel adm-course-panel">
+                <div className="adm-panel-head">
+                  <div className="adm-panel-title">
+                    <h2>官方课程目录</h2>
+                    <span className="adm-pill-count">{courses.length}</span>
+                  </div>
+                </div>
+                <div className="adm-table-wrap">
+                  <table className="adm-table">
+                    <thead>
+                      <tr>
+                        <th>课程</th>
+                        <th>学期</th>
+                        <th>可见性</th>
+                        <th className="align-right">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {courses.map((course) => (
+                        <tr key={course.id}>
+                          <td>
+                            <div className="adm-account-cell">
+                              <span className="adm-avatar role-course">{course.name.slice(0, 1)}</span>
+                              <div>
+                                <strong>{course.name}</strong>
+                                <small>{course.code}</small>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="adm-muted">{course.term}</td>
+                          <td>
+                            <span className={'adm-visibility ' + (course.visibility === 'public' ? 'public' : 'enrolled')}>
+                              {course.visibility === 'public' ? '公开' : '仅选课'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="adm-row-actions">
+                              <button
+                                className="adm-btn sm ghost"
+                                disabled={busyId === `course-${course.id}`}
+                                onClick={() => void toggleCourseVisibility(course)}
+                              >
+                                {course.visibility === 'public' ? '设为仅选课' : '设为公开'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {!courses.length && (
+                        <tr>
+                          <td colSpan={4}>
+                            <div className="adm-empty">
+                              {loading ? '正在加载课程…' : '还没有官方课程，在左侧创建第一门课'}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {section === 'audit' && (
+            <section className="adm-panel">
+              <div className="adm-panel-head">
+                <div className="adm-panel-title">
+                  <h2>操作记录</h2>
+                  <span className="adm-pill-count">{events.length}</span>
+                </div>
+                <form className="adm-audit-search" onSubmit={searchAudit}>
+                  <label className="adm-search">
+                    <Search size={15} />
+                    <input
+                      value={auditQuery}
+                      onChange={(event) => setAuditQuery(event.target.value)}
+                      placeholder="按操作人、动作或对象搜索"
+                    />
+                  </label>
+                  <button className="adm-btn sm ghost" type="submit" disabled={loading}>
+                    {loading ? <Loader2 size={13} className="spin" /> : <Search size={13} />}
+                    搜索
+                  </button>
+                </form>
+              </div>
+
+              <div className="adm-table-wrap">
+                <table className="adm-table adm-audit-table">
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>操作人</th>
+                      <th>动作</th>
+                      <th>对象</th>
+                      <th>详情</th>
+                      <th>IP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {events.map((event) => (
+                      <tr key={event.id}>
+                        <td className="adm-muted adm-nowrap">{formatTime(event.created_at)}</td>
+                        <td>
+                          <div className="adm-actor-cell">
+                            <strong>{event.actor_id}</strong>
+                            <small>{ROLE_LABELS[event.actor_role] || event.actor_role}</small>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={'adm-action-chip tone-' + actionTone(event.action)}>
+                            {actionLabel(event.action)}
+                          </span>
+                          <div className="adm-subtext">{event.action}</div>
+                        </td>
+                        <td>
+                          <div className="adm-target-cell">
+                            <strong>{event.target_type}</strong>
+                            <small>#{event.target_id}</small>
+                          </div>
+                        </td>
+                        <td className="adm-muted adm-detail-cell">{detailsSummary(event) || '—'}</td>
+                        <td className="adm-muted adm-nowrap">{event.ip || '—'}</td>
+                      </tr>
+                    ))}
+                    {!events.length && (
+                      <tr>
+                        <td colSpan={6}>
+                          <div className="adm-empty">{loading ? '正在加载审计记录…' : '没有匹配的审计记录'}</div>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </div>
+      </main>
+
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            className={'toast' + (toast.error ? ' error' : '')}
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+          >
+            {toast.error ? <AlertCircle size={16} /> : <Check size={16} />}
+            <span>{toast.message}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function OverviewSection({
+  overview,
+  loading,
+  onGo,
+}: {
+  overview: Overview | null;
+  loading: boolean;
+  onGo: (section: Section) => void;
+}) {
+  if (!overview?.counts) {
+    return (
+      <section className="adm-panel">
+        <div className="adm-empty">{loading ? '正在加载平台概览…' : '暂无数据'}</div>
+      </section>
+    );
+  }
+  const counts = overview.counts;
+
+  const cards = [
+    {
+      label: '注册账号',
+      value: String(counts.accounts),
+      sub: `学生 ${counts.students} · 教师 ${counts.teachers} · 管理员 ${counts.admins}`,
+      icon: <Users size={18} />,
+      tone: 'green',
+    },
+    {
+      label: '账号状态',
+      value: `${counts.active_accounts}`,
+      unit: '正常',
+      sub: counts.disabled_accounts ? `已停用 ${counts.disabled_accounts} 个` : '没有停用账号',
+      icon: <ShieldCheck size={18} />,
+      tone: counts.disabled_accounts ? 'amber' : 'teal',
+    },
+    {
+      label: '官方课程',
+      value: String(counts.courses),
+      sub: `资料 ${counts.published_documents} / ${counts.documents} 已发布`,
+      icon: <BookOpen size={18} />,
+      tone: 'clay',
+    },
+    {
+      label: '学习 Agent',
+      value: String(counts.workspaces),
+      sub: `自定义课程 ${counts.custom_courses} · 课表条目 ${counts.timetable_entries}`,
+      icon: <Bot size={18} />,
+      tone: 'violet',
+    },
+    {
+      label: '对话与消息',
+      value: String(counts.messages),
+      sub: `${counts.conversations} 个会话`,
+      icon: <MessageSquare size={18} />,
+      tone: 'blue',
+    },
+    {
+      label: '模型服务',
+      value: String(counts.model_providers),
+      sub: `审计事件累计 ${counts.audit_events} 条`,
+      icon: <Cpu size={18} />,
+      tone: 'sage',
+    },
+  ];
+
+  return (
+    <>
+      <div className="adm-stats">
+        {cards.map((card, index) => (
+          <motion.div
+            key={card.label}
+            className={'adm-stat tone-' + card.tone}
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.045, duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <div className="adm-stat-head">
+              <span className="adm-stat-icon">{card.icon}</span>
+              <span className="adm-stat-label">{card.label}</span>
+            </div>
+            <div className="adm-stat-value">
+              {card.value}
+              {card.unit && <small>{card.unit}</small>}
+            </div>
+            <div className="adm-stat-sub">{card.sub}</div>
+          </motion.div>
+        ))}
+      </div>
+
+      <div className="adm-overview-grid">
+        <section className="adm-panel">
+          <div className="adm-panel-head">
+            <div className="adm-panel-title">
+              <h2>最近操作</h2>
+              <small>更新于 {formatTime(overview.generated_at)}</small>
+            </div>
+            <button className="adm-link-btn" onClick={() => onGo('audit')}>
+              全部审计 <ArrowUpRight size={13} />
+            </button>
+          </div>
+          <ul className="adm-timeline">
+            {overview.recent_audit.map((event) => (
+              <li key={event.id}>
+                <span className={'adm-timeline-dot tone-' + actionTone(event.action)} />
+                <div className="adm-timeline-body">
+                  <strong>{actionLabel(event.action)}</strong>
+                  <span>
+                    {event.actor_id}（{ROLE_LABELS[event.actor_role] || event.actor_role}）→ {event.target_type} #
+                    {event.target_id}
+                  </span>
+                </div>
+                <time>{formatTime(event.created_at)}</time>
+              </li>
+            ))}
+            {!overview.recent_audit.length && <li className="adm-empty">暂无操作记录</li>}
+          </ul>
+        </section>
+
+        <section className="adm-panel adm-guide">
+          <div className="adm-panel-head">
+            <div className="adm-panel-title">
+              <h2>常用运维</h2>
+            </div>
+          </div>
+          <div className="adm-guide-list">
+            <button className="adm-guide-item" onClick={() => onGo('accounts')}>
+              <span className="adm-guide-icon green">
+                <Users size={16} />
+              </span>
+              <span className="adm-guide-text">
+                <strong>账号管理</strong>
+                <small>停用违规账号、重置忘记的密码</small>
+              </span>
+              <ArrowUpRight size={14} />
+            </button>
+            <button className="adm-guide-item" onClick={() => onGo('courses')}>
+              <span className="adm-guide-icon clay">
+                <BookOpen size={16} />
+              </span>
+              <span className="adm-guide-text">
+                <strong>官方课程</strong>
+                <small>维护公共课程目录与公开范围</small>
+              </span>
+              <ArrowUpRight size={14} />
+            </button>
+            <button className="adm-guide-item" onClick={() => onGo('audit')}>
+              <span className="adm-guide-icon violet">
+                <ScrollText size={16} />
+              </span>
+              <span className="adm-guide-text">
+                <strong>审计日志</strong>
+                <small>追溯谁在什么时候改了什么</small>
+              </span>
+              <ArrowUpRight size={14} />
+            </button>
+          </div>
+          <div className="adm-guide-note">
+            <ShieldCheck size={14} />
+            <span>这里没有“课程审批”“学生名单”这类教务功能——在自助产品里，那些由用户自己完成。</span>
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}

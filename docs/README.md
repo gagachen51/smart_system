@@ -9,6 +9,6 @@
 | 2 设计 | [系统设计](design/SDD.md)、[接口契约](design/API_CONTRACT.md)、[架构决策](design/adr/ADR-001-stage3-foundation.md)、[阶段 4 架构决策](design/adr/ADR-002-course-content-and-qa.md)、[测试计划](verification/TEST_PLAN.md) |
 | 3 骨架 | [测试报告](verification/TEST_REPORT.md)、[部署与运维](DEPLOY_AND_OPS.md) |
 | 4 核心编码 | 账号与课程管理、课程资料、检索问答、课程资料/检索问答视图（见 SRS FR-04~FR-06、API 契约与测试报告阶段 4 节）；逐项交付说明见[阶段 4 交付说明](STAGE4_DELIVERY.md) |
-| 5 课程 Agent 改版（app v7） | [课程 Agent 与 RAG 架构](design/AGENT_RAG_ARCHITECTURE.md)：注册登录、首次使用新手导览、课程 Agent、我的课程库与自定义课程、课表识图/Excel/文本智能导入、校历与作息（第一周/当前周次/节次时间/课间/午休/每天节数）、周次感知课表问答、模型设置中心、Qdrant 混合检索、SSE 对话、开源调研与许可证说明 |
+| 5 课程 Agent 改版（app v7） | [课程 Agent 与 RAG 架构](design/AGENT_RAG_ARCHITECTURE.md)：注册登录、首次使用新手导览、管理员运营后台（概览/账号处置/官方课程/审计日志）、课程 Agent、我的课程库与自定义课程、课表识图/Excel/文本智能导入、校历与作息、周次感知课表问答、模型设置中心、Qdrant 混合检索、SSE 对话、开源调研与许可证说明 |
 
 当前实现以代码和实测为准，需求范围以 SRS 为准。修改已冻结的需求时，同步更新设计、接口契约和测试。历史记录按对应版本解读。通用模板和初始流程可从阶段 3 提交查阅。 [原版工作流和文档模板](https://github.com/gagachen51/smart_system/tree/9cdb6b6af09a11b54ca00a0ed34220e9b42e3521/docs)

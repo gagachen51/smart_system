@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from ...core.auth.routes import router as auth_router
 from ...core.http.app import create_app as create_core_app
 from ..service.container import AppContext, build_context, load_settings
-from .routes import agent, corrections, courses, documents, faqs, management, platform_ops, qa
+from .routes import admin, agent, corrections, courses, documents, faqs, management, platform_ops, qa
 
 CORE_WEB_DIR = Path(__file__).resolve().parents[2] / "core" / "web"
 SMART_SYSTEM_WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -30,6 +30,7 @@ def create_app(settings=None, context: AppContext | None = None) -> FastAPI:
             faqs.router,
             platform_ops.router,
             agent.router,
+            admin.router,
         ),
         static_mounts=(
             ("/static/core", CORE_WEB_DIR),

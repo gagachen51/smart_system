@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .admin import AdminEngine
 from .courses import CourseEngine
 from .documents import DocumentEngine
 from .management import ManagementEngine
@@ -15,7 +16,9 @@ from .qa import QaEngine
 from .rag import RagEngine
 
 
-class AppEngine(CourseEngine, ManagementEngine, DocumentEngine, QaEngine, RagEngine):
+class AppEngine(
+    CourseEngine, ManagementEngine, DocumentEngine, QaEngine, RagEngine, AdminEngine
+):
     """One engine instance bound to one transaction."""
 
     def __init__(self, repository: Any, audit: Any = None, clock: Any = None) -> None:
