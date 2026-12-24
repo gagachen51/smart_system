@@ -504,6 +504,103 @@ _APP_V10 = (
     "ALTER TABLE message_citations ADD COLUMN attachment_chunk_id INTEGER",
 )
 
+# v11：课程资料原文件（教师上传课件文件，学生可预览/下载）、教师课程 Agent、
+# AI 作业（教师 Agent 出题并发布 → 学生作答/边做边问 Agent → 教师 Agent 批改与讲解报告）
+# 以及站内通知。
+_APP_V11 = (
+    "ALTER TABLE documents ADD COLUMN file_name TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE documents ADD COLUMN mime TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE documents ADD COLUMN file_size INTEGER NOT NULL DEFAULT 0",
+    """
+    CREATE TABLE IF NOT EXISTS document_files (
+        document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+        content BLOB NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS assignments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        teacher_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        instructions TEXT NOT NULL DEFAULT '',
+        questions_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'closed')),
+        report_md TEXT NOT NULL DEFAULT '',
+        report_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        published_at TEXT,
+        updated_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_assignments_course ON assignments(course_id, status, id)",
+    """
+    CREATE TABLE IF NOT EXISTS assignment_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+        student_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        answers_json TEXT NOT NULL,
+        score REAL NOT NULL DEFAULT 0,
+        total REAL NOT NULL DEFAULT 0,
+        objective_score REAL NOT NULL DEFAULT 0,
+        objective_total REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'graded')),
+        agent_used INTEGER NOT NULL DEFAULT 0,
+        agent_logs_json TEXT NOT NULL DEFAULT '[]',
+        grading_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        graded_at TEXT,
+        UNIQUE(assignment_id, student_id)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_assignment_attempts_assignment ON assignment_attempts(assignment_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS assignment_agent_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        assignment_id INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+        student_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        question_index INTEGER,
+        question TEXT NOT NULL,
+        answer TEXT NOT NULL DEFAULT '',
+        mode TEXT NOT NULL DEFAULT 'rag',
+        citations_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_assignment_agent_logs_assignment "
+    "ON assignment_agent_logs(assignment_id, student_id, id)",
+    """
+    CREATE TABLE IF NOT EXISTS notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'assignment',
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        link_json TEXT NOT NULL DEFAULT '{}',
+        read_at TEXT,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_notifications_account ON notifications(account_id, read_at, id)",
+    """
+    CREATE TABLE IF NOT EXISTS lecture_decks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL REFERENCES core_accounts(id) ON DELETE CASCADE,
+        course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+        workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        slides_json TEXT NOT NULL,
+        file_name TEXT NOT NULL DEFAULT '',
+        file_size INTEGER NOT NULL DEFAULT 0,
+        pptx_blob BLOB NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_lecture_decks_account ON lecture_decks(account_id, id)",
+)
+
 APP_MIGRATIONS = (
     Migration("app", 1, "course_catalog", _APP_V1),
     Migration("app", 2, "course_content_and_qa", _APP_V2),
@@ -515,5 +612,6 @@ APP_MIGRATIONS = (
     Migration("app", 8, "platform_defaults_and_course_invites", _APP_V8),
     Migration("app", 9, "question_gaps_and_quizzes", _APP_V9),
     Migration("app", 10, "conversation_attachments", _APP_V10),
+    Migration("app", 11, "documents_files_assignments_notifications", _APP_V11),
 )
 MIGRATIONS = (*CORE_MIGRATIONS, *APP_MIGRATIONS)

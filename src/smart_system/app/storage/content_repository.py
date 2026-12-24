@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from sqlite3 import Connection
+from typing import Any
 
 from ..domain.content import (
     Chunk,
@@ -150,6 +151,9 @@ class _ContentRepository:
             created_at=parse_ts(row["created_at"]),
             updated_at=parse_ts(row["updated_at"]),
             published_at=parse_ts(row["published_at"]),
+            file_name=row["file_name"] or "",
+            mime=row["mime"] or "",
+            file_size=int(row["file_size"] or 0),
         )
 
     def insert_document(self, document: Document) -> int:
@@ -157,8 +161,9 @@ class _ContentRepository:
             """
             INSERT INTO documents(
                 course_id, title, doc_type, status, content, char_count,
-                uploader_id, reason, retention_until, created_at, updated_at, published_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                uploader_id, reason, retention_until, created_at, updated_at, published_at,
+                file_name, mime, file_size
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 document.course_id,
@@ -173,6 +178,9 @@ class _ContentRepository:
                 fmt_ts(document.created_at),
                 fmt_ts(document.updated_at),
                 fmt_ts(document.published_at) if document.published_at else None,
+                document.file_name,
+                document.mime,
+                int(document.file_size),
             ),
         )
         return int(cursor.lastrowid)
@@ -182,7 +190,8 @@ class _ContentRepository:
             """
             UPDATE documents SET
                 title = ?, doc_type = ?, status = ?, content = ?, char_count = ?,
-                reason = ?, retention_until = ?, updated_at = ?, published_at = ?
+                reason = ?, retention_until = ?, updated_at = ?, published_at = ?,
+                file_name = ?, mime = ?, file_size = ?
             WHERE id = ?
             """,
             (
@@ -195,11 +204,34 @@ class _ContentRepository:
                 fmt_ts(document.retention_until),
                 fmt_ts(document.updated_at),
                 fmt_ts(document.published_at) if document.published_at else None,
+                document.file_name,
+                document.mime,
+                int(document.file_size),
                 document.id,
             ),
         )
 
+    def save_document_file(self, document_id: int, content: bytes, now: datetime) -> None:
+        self.connection.execute(
+            """
+            INSERT INTO document_files (document_id, content, created_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(document_id) DO UPDATE SET content = excluded.content, created_at = excluded.created_at
+            """,
+            (document_id, content, fmt_ts(now)),
+        )
+
+    def get_document_file(self, document_id: int) -> Any:
+        return self.connection.execute(
+            "SELECT document_id, content, created_at FROM document_files WHERE document_id = ?",
+            (document_id,),
+        ).fetchone()
+
+    def delete_document_file(self, document_id: int) -> None:
+        self.connection.execute("DELETE FROM document_files WHERE document_id = ?", (document_id,))
+
     def delete_document(self, document_id: int) -> bool:
+        self.delete_chunks(document_id)
         cursor = self.connection.execute("DELETE FROM documents WHERE id = ?", (document_id,))
         return cursor.rowcount == 1
 
@@ -216,7 +248,19 @@ class _ContentRepository:
         return [self._document_from_row(row) for row in rows]
 
     def delete_chunks(self, document_id: int) -> None:
+        rows = self.connection.execute(
+            "SELECT id FROM chunks WHERE document_id = ?", (document_id,)
+        ).fetchall()
+        chunk_ids = [int(row["id"]) for row in rows]
         self.connection.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
+        if chunk_ids:
+            # Drop vector index bookkeeping for the removed chunks, otherwise SQLite may reuse
+            # the same chunk ids later and stale (signature, dim) rows would corrupt retrieval.
+            placeholders = ",".join("?" for _ in chunk_ids)
+            self.connection.execute(
+                f"DELETE FROM embedding_index WHERE source_type = 'document' AND source_id IN ({placeholders})",
+                chunk_ids,
+            )
 
     def insert_chunk(self, document_id: int, seq: int, text: str, char_count: int) -> int:
         cursor = self.connection.execute(

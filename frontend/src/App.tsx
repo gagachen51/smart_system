@@ -3,18 +3,22 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   ArrowUp,
+  Bell,
   BookOpen,
   Bot,
   CalendarClock,
   Check,
   ChevronDown,
+  ClipboardList,
   Compass,
   Copy,
+  Download,
   Edit3,
   FileText,
   Film,
   Flag,
   FolderKanban,
+  FolderOpen,
   GraduationCap,
   Library,
   ListChecks,
@@ -37,7 +41,9 @@ import {
   X,
 } from 'lucide-react';
 import { api, ApiError, apiUpload, setCsrf, setUnauthorizedHandler, streamChat } from './api';
+import AssignmentsModal from './AssignmentsModal';
 import CourseLibraryModal from './CourseLibraryModal';
+import CourseMaterialsModal from './CourseMaterialsModal';
 import AdminConsole from './AdminConsole';
 import GapModal from './GapModal';
 import QuizModal from './QuizModal';
@@ -47,10 +53,12 @@ import SettingsModal from './SettingsModal';
 import TeachingModal from './TeachingModal';
 import TimetableModal from './TimetableModal';
 import WorkspaceModal from './WorkspaceModal';
-import type { AgentStatus, Attachment, ChatMessage, Conversation, MessageAttachmentRef, OnboardingState, User, Workspace } from './types';
+import type { AgentStatus, Attachment, ChatMessage, Conversation, MessageAttachmentRef, NotificationItem, OnboardingState, User, Workspace } from './types';
 
 const MODE_LABEL: Record<string, string> = {
   rag: '课程知识库',
+  assignment: 'AI 作业',
+  lecture: 'PPT 讲稿',
   timetable: '课表查询',
   refused: '资料不足',
   setup_required: '需要配置',
@@ -480,6 +488,12 @@ function ChatApp({
   const [quizOpen, setQuizOpen] = useState(false);
   const [gapOpen, setGapOpen] = useState(false);
   const [gapQuestion, setGapQuestion] = useState('');
+  const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [assignmentsOpen, setAssignmentsOpen] = useState(false);
+  const [assignmentInitialId, setAssignmentInitialId] = useState<number | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifyOpen, setNotifyOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourTimetableTab, setTourTimetableTab] = useState<'table' | 'settings' | undefined>(undefined);
   const [onboarding, setOnboarding] = useState<OnboardingState | null>(null);
@@ -533,6 +547,22 @@ function ChatApp({
       // ignore status refresh failure
     }
   }, []);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const data = await api<{ notifications: NotificationItem[]; unread: number }>('/notifications');
+      setNotifications(data.notifications || []);
+      setUnreadCount(data.unread || 0);
+    } catch {
+      // ignore notification refresh failure
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadNotifications();
+    const timer = window.setInterval(() => void loadNotifications(), 45000);
+    return () => window.clearInterval(timer);
+  }, [loadNotifications]);
 
   useEffect(() => {
     (async () => {
@@ -996,6 +1026,14 @@ function ChatApp({
       ...(activeWorkspace?.courses || []),
       ...(activeWorkspace?.custom_courses || []),
     ];
+    if (user.role === 'teacher') {
+      const courseName = allCourses[0]?.name || activeWorkspace?.name || '我的课程';
+      items.push('根据我的课件和讲稿，出一份本节课相关的练习作业');
+      items.push('帮我批改这些作业，并统计错题情况，生成讲解报告');
+      items.push('根据我的课件和讲稿，生成一份上课用的 PPT 讲稿');
+      items.push(`总结《${courseName}》已发布资料的核心知识点`);
+      return items.slice(0, 4);
+    }
     if (activeWorkspace?.include_timetable) items.push('明天有什么课？');
     if (allCourses.length) {
       const first = allCourses[0];
@@ -1010,7 +1048,121 @@ function ChatApp({
     if (allCourses.length || activeWorkspace?.notes?.length) items.push('这个知识点有哪些常考的地方？');
     else items.push('在「Agent 配置」里选择课程或添加我的资料，再开始提问');
     return items.slice(0, 4);
-  }, [activeWorkspace]);
+  }, [activeWorkspace, user.role]);
+
+  const publishAssignmentFromChat = async (messageId: ChatMessage['id'], assignmentId: number) => {
+    try {
+      const result = await api<{ notified: number; already_published?: boolean }>(
+        `/assignments/${assignmentId}/publish`,
+        { method: 'POST' },
+      );
+      showToast(
+        result.already_published
+          ? '这份作业已经发布过了'
+          : `作业已发布，已通知 ${result.notified} 名学生`,
+      );
+      setMessages((prev) =>
+        prev.map((item) =>
+          item.id === messageId
+            ? { ...item, meta: { ...(item.meta || {}), status: 'published', notified: result.notified } }
+            : item,
+        ),
+      );
+    } catch (err: any) {
+      showToast(err.message || '发布作业失败', true);
+    }
+  };
+
+  const openNotification = async (item: NotificationItem) => {
+    if (!item.read) {
+      try {
+        const result = await api<{ unread: number }>(`/notifications/${item.id}/read`, { method: 'POST' });
+        setUnreadCount(result.unread);
+        setNotifications((prev) => prev.map((entry) => (entry.id === item.id ? { ...entry, read: true } : entry)));
+      } catch {
+        // ignore read failure
+      }
+    }
+    setNotifyOpen(false);
+    const assignmentId =
+      typeof item.link?.assignment_id === 'number' ? (item.link.assignment_id as number) : null;
+    if (user.role === 'teacher') {
+      setTeachingOpen(true);
+    } else if (assignmentId) {
+      setAssignmentInitialId(assignmentId);
+      setAssignmentsOpen(true);
+    }
+  };
+
+  const markAllNotifications = async () => {
+    try {
+      await api('/notifications/read-all', { method: 'POST' });
+      setUnreadCount(0);
+      setNotifications((prev) => prev.map((entry) => ({ ...entry, read: true })));
+    } catch (err: any) {
+      showToast(err.message || '操作失败', true);
+    }
+  };
+
+  const renderToolCards = (message: ChatMessage) => {
+    const meta = (message.meta || {}) as Record<string, any>;
+    if (meta.tool === 'assignment_generate' && meta.assignment_id) {
+      const published = meta.status === 'published';
+      return (
+        <div className="tool-card assignment-tool-card">
+          <div className="tool-card-main">
+            <span className="tool-card-badge">
+              <ClipboardList size={13} /> AI 作业草稿
+            </span>
+            <strong>{meta.assignment_title}</strong>
+            <small>
+              {meta.question_count} 题（单选 {meta.single_count} · 简答 {meta.short_count}）· 满分{' '}
+              {meta.total_points} 分
+            </small>
+          </div>
+          <button
+            className={'btn sm ' + (published ? 'ghost' : 'primary')}
+            disabled={published}
+            onClick={() => void publishAssignmentFromChat(message.id, Number(meta.assignment_id))}
+          >
+            {published ? (
+              <>
+                <Check size={14} /> 已发布{meta.notified ? `（通知 ${meta.notified} 人）` : ''}
+              </>
+            ) : (
+              <>
+                <UploadCloud size={14} /> 发布给全班学生
+              </>
+            )}
+          </button>
+        </div>
+      );
+    }
+    if (meta.tool === 'lecture_generate' && meta.deck_id) {
+      return (
+        <div className="tool-card lecture-tool-card">
+          <div className="tool-card-main">
+            <span className="tool-card-badge">
+              <Presentation size={13} /> PPT 讲稿已生成
+            </span>
+            <strong>{meta.title}</strong>
+            <small>
+              {meta.slide_count} 页 · {formatBytes(meta.file_size)} · 含逐页讲稿备注（.pptx 可编辑）
+            </small>
+          </div>
+          <div className="tool-card-actions">
+            <a className="btn primary sm tool-card-link" href={`/api/lecture-decks/${meta.deck_id}/download?format=pptx`}>
+              <Download size={14} /> 下载 PPT
+            </a>
+            <a className="btn ghost sm tool-card-link" href={`/api/lecture-decks/${meta.deck_id}/download?format=md`}>
+              <FileText size={14} /> 下载讲稿
+            </a>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
 
   const statusReady = Boolean(status?.ready);
 
@@ -1037,10 +1189,61 @@ function ChatApp({
             <strong>知课</strong>
             <span>课程学习智能助手</span>
           </div>
+          <button
+            className="icon-btn notify-btn"
+            onClick={() => {
+              setNotifyOpen((value) => !value);
+              void loadNotifications();
+            }}
+            aria-label="消息通知"
+            title="消息通知"
+          >
+            <Bell size={17} />
+            {unreadCount > 0 && <i className="notify-badge">{unreadCount > 99 ? '99+' : unreadCount}</i>}
+          </button>
           <button className="icon-btn side-close" onClick={() => setSidebarOpen(false)} aria-label="收起侧栏">
             <X size={18} />
           </button>
         </div>
+        <AnimatePresence>
+          {notifyOpen && (
+            <motion.div
+              className="notify-panel"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+            >
+              <div className="notify-head">
+                <strong>
+                  <Bell size={14} /> 消息通知
+                </strong>
+                {unreadCount > 0 && (
+                  <button className="link-btn" onClick={() => void markAllNotifications()}>
+                    全部已读
+                  </button>
+                )}
+              </div>
+              <div className="notify-list">
+                {notifications.length === 0 && (
+                  <div className="notify-empty">
+                    暂无通知。老师发布作业或学生提交作业时，会在这里提醒你。
+                  </div>
+                )}
+                {notifications.map((item) => (
+                  <button
+                    key={item.id}
+                    className={'notify-item' + (item.read ? '' : ' unread')}
+                    onClick={() => void openNotification(item)}
+                  >
+                    <strong>{item.title}</strong>
+                    <span>{item.body}</span>
+                    <small>{item.created_at}</small>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="ws-switcher" data-tour="agent-switcher">
           <button className="ws-current" onClick={() => setWsMenuOpen((v) => !v)}>
@@ -1167,6 +1370,23 @@ function ChatApp({
             <Library size={17} />
             <span>我的课程库</span>
           </button>
+          <button className="side-action" onClick={() => setMaterialsOpen(true)}>
+            <FolderOpen size={17} />
+            <span>课程资料</span>
+          </button>
+          {user?.role === 'student' && (
+            <button
+              className="side-action"
+              onClick={() => {
+                setAssignmentInitialId(null);
+                setAssignmentsOpen(true);
+              }}
+            >
+              <ClipboardList size={17} />
+              <span>课程作业</span>
+              {unreadCount > 0 && <i className="dot warn" />}
+            </button>
+          )}
           <button className="side-action" onClick={() => setQuizOpen(true)}>
             <ListChecks size={17} />
             <span>课程自测</span>
@@ -1367,6 +1587,7 @@ function ChatApp({
                           </div>
                         ) : null}
                         {message.streaming && message.content && <span className="stream-cursor" />}
+                        {!message.streaming && message.role === 'assistant' && renderToolCards(message)}
 
                         {!message.streaming && message.citations && message.citations.length > 0 && (
                           <div className="citations">
@@ -1540,11 +1761,13 @@ function ChatApp({
                 }
               }}
               placeholder={
-                attachments.length > 0
-                  ? `已附加 ${attachments.length} 个文件，针对它们提问，或直接发送让 AI 总结…`
-                  : (activeWorkspace?.courses?.length || 0) + (activeWorkspace?.custom_courses?.length || 0) > 0
-                    ? '向课程 Agent 提问，支持跨课程综合、引用溯源，也可上传课件 / 录音…'
-                    : '输入问题，或先到「配置 Agent」选择课程 / 补充资料…'
+                user.role === 'teacher'
+                  ? '向课程 Agent 提需求：出练习作业 / 生成课堂 PPT 讲稿 / 批改作业并出讲解报告…'
+                  : attachments.length > 0
+                    ? `已附加 ${attachments.length} 个文件，针对它们提问，或直接发送让 AI 总结…`
+                    : (activeWorkspace?.courses?.length || 0) + (activeWorkspace?.custom_courses?.length || 0) > 0
+                      ? '向课程 Agent 提问，支持跨课程综合、引用溯源，也可上传课件 / 录音…'
+                      : '输入问题，或先到「配置 Agent」选择课程 / 补充资料…'
               }
               maxLength={2000}
             />
@@ -1583,6 +1806,7 @@ function ChatApp({
         reload={refreshWorkspaces}
         onToast={showToast}
         startWithNew={agentModalNew}
+        teacher={user.role === 'teacher'}
         onOpenLibrary={() => setCourseLibraryOpen(true)}
         onSelectWorkspace={(id) => {
           setActiveWsId(id);
@@ -1611,6 +1835,21 @@ function ChatApp({
         onToast={showToast}
         onChanged={() => {
           refreshWorkspaces().catch(() => undefined);
+        }}
+      />
+      <CourseMaterialsModal
+        open={materialsOpen}
+        onClose={() => setMaterialsOpen(false)}
+        onToast={showToast}
+      />
+      <AssignmentsModal
+        open={assignmentsOpen}
+        onClose={() => setAssignmentsOpen(false)}
+        onToast={showToast}
+        initialAssignmentId={assignmentInitialId}
+        onChanged={() => {
+          void loadNotifications();
+          refreshConversations().catch(() => undefined);
         }}
       />
       <GapModal

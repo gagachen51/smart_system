@@ -1,4 +1,4 @@
-# 课程 Agent 与 RAG 架构（app v10）
+# 课程 Agent 与 RAG 架构（app v11）
 
 ## 1. 产品定位
 
@@ -15,6 +15,9 @@
 - **课表与智能导入**：支持课表图片（本地 OCR 重建表格，视觉模型增强）、Excel（xlsx）、CSV / TXT / MD / JSON 与粘贴文本 / 表格；先返回识别预览，用户确认后批量入库。
 - **校历与作息配置**：用户在任何导入方式（图片 / Excel / 文本 / 手动添加）之外，都可以在「我的课表 → 校历与作息」独立配置：第一周开始日期、学期总周数、周次校准偏移；每天节数、第一节课时间、每节课时长、课间休息、午休位置与时长。系统据此计算当前第几周、过滤单双周/起止周，并自动生成每节课的上下课时间。
 - **首次使用新手导览**：新账号首次进入主界面自动显示 11 步导览（高亮真实界面元素并自动打开对应弹窗），可跳过当前步骤或一键跳过全部；完成/跳过状态按账号保存，熟练用户不再被重复打扰；侧栏「新手指引」可随时重看。
+- **教师端课程 Agent（app v11）**：教师不需要跨课程组合，每门所授课程自动对应一个独立课程 Agent（`workspace_courses` 固定一门课、无课表）；教师可在工作台开设课程、上传课件文件（解析正文进入检索，原文件保留供学生预览与下载）、在课程 Agent 中说“根据我的课件出一份练习作业”生成并一键发布作业、说“帮我批改作业并统计错题生成讲解报告”完成批改与报告、说“根据课件生成 PPT 讲稿”导出可编辑 `.pptx`。
+- **课件资料查看与下载（app v11）**：学生侧「课程资料」可按课程查看已发布资料的解析正文并下载原文件（Word/PDF/PPT/Excel/音视频等）；纯文本资料下载为 `.md`/`.txt`。
+- **AI 作业与站内通知（app v11）**：教师在课程 Agent 中生成的作业草稿发布后，班级学生收到站内通知；学生在「课程作业」作答题，不会时可以边做边问课程 Agent（只基于本课程已发布资料回答，提问与引用被记录为 Agent 使用情况），提交后客观题自动判分、简答题由教师 Agent 批改；教师 Agent 汇总错题与 Agent 使用情况生成讲解报告。
 - **课程表工具**：结构化课表不走向量检索，由 `timetable` 工具按自然语言日期（今天 / 明天 / 后天 / 周几 / 下周几 / 这周 / 下周）确定性查询，按当前周次过滤条目并结合作息补齐时间；同时回答“现在第几周”“午休多久”“一节课多久”“第X节几点”“一天几节课”等校历/作息问题。
 
 ## 2. 逻辑架构
@@ -71,6 +74,20 @@ RagEngine (app/domain/engine/rag.py)
 - 文档解析（`integrations/file_parser.py`）：`docx`（python-docx：标题 `##`、段落、表格行 `|` 拼接）、`pdf`（pypdf 按页 `[第 N 页]`，无文字页用嵌入图片走 RapidOCR）、`pptx`（python-pptx：文本框、表格、备注，按 `[幻灯片 N]`）、`xlsx`（openpyxl 只读模式，多工作表前 2000 行）、`csv/tsv`（自动嗅探分隔符与编码）、`txt/md/json/html`（UTF-8 / UTF-16 BOM / GB18030）。
 - 音视频：`faster-whisper` 本地转写（CPU int8、beam=2，默认 `small` 模型，模型缓存 `var/models/whisper`，`SMART_SYSTEM_ASR_MODEL` / `SMART_SYSTEM_ASR_MODEL_DIR` 可配，首次下载自动走 `hf-mirror.com`）；输出 `[mm:ss] 文本` 分段，视频直接读取音轨；模型不可用或未识别到语音时返回 422 与可读原因，不保存半成品。
 
+### 教师课程 Agent 与教学工具（app v11）
+
+- **工作区规则**：`RagEngine.list_workspaces` 发现账号为教师时，按 `teaching_courses` 为每门所授课程自动创建/复用 Agent（名称=课程名、单课程、`include_timetable=false`）；`create_workspace` / `delete_workspace` 对教师直接拒绝（`PR-05`），`update_workspace` 只允许改名、改课表开关与维护个人资料，禁止改绑课程或混入自定义课程。
+- **工具路由**：`prepare_chat` 在教师课程 Agent（工作区绑定单门本人讲授课程）中先判断意图：
+  - `is_assignment_grade_intent` → `teacher_grade_reply`（批改 + 报告）；
+  - `is_assignment_generate_intent` → `teacher_generate_assignment`（出题草稿）；
+  - `is_lecture_intent` → `teacher_generate_lecture`（PPT 讲稿）。
+  工具都要求已配置 chat + embedding；`course_retrieve` 仅检索该课程已发布切片（与常规 RAG 共用懒索引/混合检索/可选重排）。其他问题继续走常规 RAG。
+- **作业数据结构**：`assignments.questions_json` 保存 `[{id,type,stem,options,answer_index,explanation,points,source_index,citation,reference_answer}]`；`public_assignment_questions` 下发给学生时移除答案/解析/参考答案。`assignment_attempts` 保存 `answers_json`、客观分/总分、`agent_used`、`agent_logs_json`、`grading_json`；`assignment_agent_logs` 保存作答期间每次 Agent 提问（题号、问题、回答、模式、引用 JSON）。
+- **批改与报告**：`POST /assignments/{id}/grade`（以及教师对话中的批改工具）对 `submitted` 提交逐份处理：短答调用对话模型输出 `[{index,score,comment}]`，不可解析时回退 `grade_short_fallback` 关键词覆盖率；`build_grading_report` 输出 Markdown（概览、分数分布、逐题错误率与错题名单、Agent 使用统计、教学建议），同步写入 `assignments.report_md/report_json`。
+- **PPT 讲稿**：`integrations/pptx_export.py` 基于 python-pptx 生成 16:9 讲稿（标题页 + 内容页要点 + 备注页逐页讲稿），`lecture_decks` 保存 `slides_json` 与 `.pptx` 二进制；`GET /lecture-decks/{id}/download?format=pptx|md` 仅创建者可下载。
+- **课件文件**：`CourseFileService` 在事务外解析上传文件（复用 `file_parser`），`DocumentEngine.create_file_document` 写入资料与切片并调用 `save_document_file` 保存原始二进制；`GET /documents/{id}/download` 依据课程可见性/管理权限返回原文件或生成的文本。
+- **索引一致性**：`ContentRepository.delete_chunks` / `delete_document` 会同步删除 `embedding_index` 中相应 `document` 切片记录；`RagEngine._embed_and_index` 在维度元数据缺失/不一致或检索向量维度不符时强制重建候选向量，避免 SQLite 复用主键导致的陈旧索引问题。
+
 ## 5. 校历、作息与课表智能解析
 
 - **文本 / 表格**（`app/domain/rag/timetable_import.py`）：
@@ -93,7 +110,7 @@ RagEngine (app/domain/engine/rag.py)
   - 校历/作息问答支持：现在第几周、什么时候开学、午休多久、一节课多久、第X节几点、一天几节课、几点上课/下课、完整作息时间表；
   - 未配置校历或作息时，日查询仍返回按星期匹配的课程，但会明确提示“未按周次过滤/未补齐时间”，并给出到「我的课表 → 校历与作息」设置的引导。
 
-## 6. 数据模型（APP_V10）
+## 6. 数据模型（APP_V11）
 
 | 表 | 用途 |
 |---|---|
@@ -115,6 +132,13 @@ RagEngine (app/domain/engine/rag.py)
 | `question_gaps` | 资料缺口反馈：课程、学生、问题、补充说明、状态（open / resolved）、解决人与时间 |
 | `quizzes` | 基于课程资料生成的测验：账号、工作区、标题、主题、题目 JSON（含答案、解析、出处引用） |
 | `quiz_attempts` | 自测作答记录：测验、账号、得分、总数、每题选择与对错 JSON |
+| `documents`（扩展） | 课程资料增加 `file_name` / `mime` / `file_size`，标记是否上传了原始课件文件 |
+| `document_files` | 课件原始文件二进制（`document_id` 主键、`content` BLOB、`created_at`），用于学生下载与在线预览 |
+| `assignments` | AI 作业：课程、教师、工作区、标题、说明、题目 JSON、状态（draft/published/closed）、讲解报告与统计 JSON、时间 |
+| `assignment_attempts` | 学生作业提交：答卷 JSON、得分/总分、客观分/客观总分、状态（submitted/graded）、`agent_used` 与提问摘要、逐题批改 JSON、提交/批改时间 |
+| `assignment_agent_logs` | 学生作答期间向课程 Agent 的提问记录：作业、学生、题号（可空）、问题、回答、模式、引用 JSON、时间 |
+| `notifications` | 站内通知：账号、类型（assignment/submission 等）、标题、正文、`link_json`（如作业 ID）、已读时间、创建时间 |
+| `lecture_decks` | 教师课堂 PPT 讲稿：账号、课程、工作区、标题、`slides_json`、文件名、大小、`.pptx` 二进制、创建时间 |
 
 Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 `source_type/source_id/course_id/user_course_id/workspace_id/document_id`；本地模式目录由 `SMART_SYSTEM_QDRANT_PATH` 指定。
 
@@ -169,6 +193,16 @@ Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 
 | GET/POST | `/conversations`、PUT/DELETE `/conversations/{id}` | 会话管理 |
 | GET | `/conversations/{id}/messages` | 历史消息与引用 |
 | POST | `/conversations/{id}/messages/stream` | 发送消息并 SSE 流式返回 |
+| POST | `/courses/{id}/documents/file` | 教师上传课件文件（multipart，≤50MB；自动解析切片并保存原文件供下载） |
+| GET | `/documents/{id}/download` | 下载/预览课程资料（原文件或生成的 md/txt；`?inline=1` 内联） |
+| GET | `/assignments` | 学生：已加入课程的已发布作业与我的作答状态；教师：我所授课程的作业与提交统计 |
+| GET | `/assignments/{id}` | 作业详情：学生端题目不含答案并附我的作答/批改结果与提问记录；教师端含全部提交与报告 |
+| POST | `/assignments/{id}/publish` | 教师发布作业并通知班级学生 |
+| POST | `/assignments/{id}/ask` | 学生作答期间向课程 Agent 提问（基于本课程已发布资料，记录使用情况；提交后不可再问） |
+| POST | `/assignments/{id}/submit` | 学生提交作业（客观题自动判分，简答题等待教师 Agent 批改） |
+| POST | `/assignments/{id}/grade` | 教师批改全部提交并生成错题统计与讲解报告 |
+| GET | `/notifications`、`POST /notifications/{id}/read`、`POST /notifications/read-all` | 站内通知列表、单条已读、全部已读 |
+| GET | `/lecture-decks/{id}/download` | 下载课堂 PPT 讲稿（`format=pptx` 默认或 `md`；仅创建者） |
 
 所有需登录的写接口沿用会话 Cookie + `X-CSRF-Token` 双提交校验；所有查询与修改均校验账号对 Agent / 课程 / 自定义课程 / 会话的归属与可见性。`/auth/register` 与 `/auth/login` 无需 CSRF。
 
@@ -179,7 +213,11 @@ Qdrant collection 命名 `ws_<sha1(signature:dim)[:16]>`，point payload 包含 
 - 页面：
   - 登录 / 注册（登录/注册 Tab 切换、学生/教师身份、注册成功回填账号）与首登改密；
   - 主界面：侧栏（当前 Agent 切换、新建 Agent、新对话、会话搜索/重命名/删除、我的课表、我的课程库、模型服务设置）、对话区（流式打字、Markdown/表格/代码/公式、引用卡片、追问、复制、配置提示）；
-  - Agent 配置弹窗：Agent 名称、来自我的课表、我的自定义课程（快速新建）、官方课程、课表开关、个人资料；
+  - Agent 配置弹窗：Agent 名称、来自我的课表、我的自定义课程（快速新建）、官方课程、课表开关、个人资料（教师端为只读绑定课程 + 备课补充资料）；
+  - **课程作业**（`AssignmentsModal.tsx`）：左侧作业列表（未作答/已提交/已批改），右侧作答区（单选、简答、提交按钮）+ 「不会？问课程 Agent」侧栏（按题提问并展示回答与引用，记录到 Agent 使用情况）；批改后展示成绩、逐题对错/得分/解析/出处；
+  - **课程资料**（`CourseMaterialsModal.tsx`）：按课程列出教师发布的资料，可在线查看解析正文并下载原文件/文本；
+  - **教师工作台**（`TeachingModal.tsx`）：开课、邀请码、在线编写/上传课件文件（解析并保留原文件）、资料发布与下载、课程作业列表（发布、批改并生成报告、查看讲解报告）、学生名单、资料缺口处理；
+  - **通知与聊天工具卡片**：侧栏铃铛显示未读通知，点击条目跳转作业/工作台；教师课程 Agent 回复下方渲染「AI 作业草稿（发布给全班学生）」与「PPT 讲稿（下载 PPT / 下载讲稿）」卡片；
   - 我的课程库弹窗：官方课程、课表识别课程一键加入、自定义课程增改删（名称/代码/学期/简介/资料笔记）；
   - 课表弹窗：「课程表 / 校历与作息」两个 Tab。课程表 Tab 顶部显示未配置提示横幅或当前校历/作息状态；支持图片 / Excel 拖拽上传、文字/表格粘贴解析、识别预览、确认批量导入、手动添加与已录入列表。校历与作息 Tab 提供学期名称、第一周开始日期、总周数、周次校准，以及每天节数、第一节课时间、每节课时长、课间、午休位置/时长表单，实时预览每节起止时间与午休段；支持 Esc 关闭；
   - 模型设置弹窗（原有）；
