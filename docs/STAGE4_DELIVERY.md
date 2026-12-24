@@ -39,7 +39,7 @@
   - 新视图 `app/web/views/qa.js`：课程选择、资料检索、课程提问、检索结果/回答与参考来源卡片。
   - `index.html` 加入 `#nav` 与两个脚本标签；`boot.js` 改为 `core.start({home:'courses'})` + `core.refresh()` 渲染视图；`views/courses.js` 增加 `navLabel`；`workspace.css` 追加样式。
 - 演示数据：`scripts/seed_demo.py` 在原有 2 门 `DEMO-` 课程之上追加 3 个演示账号（`demo-teacher`/`demo-student`/`demo-student-2`，密码 `Passw0rd!`）、3 条成员关系、3 份资料（2 份已发布、1 份待审核）和 6 个切片；可重复执行（第二次新增 0）。
-- 文档：`docs/requirements/SRS.md`（版本 0.2，新增 FR-04~06、数据字典、规则 PR-04/PR-05/BR-12~BR-18/ST-02、NFR-05、追踪矩阵、已冻结事项）、`docs/design/API_CONTRACT.md`（阶段 4 接口与错误码）、`docs/design/SDD.md`（v0.2，数据模型与用例数据流）、`docs/design/adr/ADR-002-course-content-and-qa.md`（新增）、`docs/verification/TEST_PLAN.md`、`docs/verification/TEST_REPORT.md`（阶段 4 实测结果与问题处理记录）、`docs/DEPLOY_AND_OPS.md`、`docs/HANDOFF.md`、`docs/README.md`、根 `README.md`、`CHANGELOG.md`。
+- 文档：`docs/requirements/SRS.md`（版本 0.2，新增 FR-04~06、数据字典、规则 PR-04/PR-05/BR-12~BR-18/ST-02、NFR-05、追踪矩阵、已冻结事项）、`docs/design/API_CONTRACT.md`（阶段 4 接口与错误码）、`docs/design/SDD.md`（v0.2，数据模型与用例数据流）、`docs/design/DATA_MODEL.md`（数据库位置与 13 张表：字段、约束、级联、迁移、安全、留存清理、备份与重置）、`docs/design/adr/ADR-002-course-content-and-qa.md`（新增）、`docs/verification/TEST_PLAN.md`、`docs/verification/TEST_REPORT.md`（阶段 4 实测结果与问题处理记录）、`docs/DEPLOY_AND_OPS.md`、`docs/HANDOFF.md`、`docs/README.md`、根 `README.md`、`CHANGELOG.md`。
 - 测试：`tests/frontend_content.test.cjs`（5 条，Node）；`tests/support/frontend_harness.cjs` 加载列表加入两个新视图。
 
 ## 2. 验证结果（实测）
