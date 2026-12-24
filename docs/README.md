@@ -6,7 +6,7 @@
 |---|---|
 | 0 立项 | [项目启动单](PROJECT_KICKOFF.md) |
 | 1 需求 | [需求规格](requirements/SRS.md)、[需求验证](requirements/REQ_VALIDATION.md)、[AI 使用记录](verification/AI_USAGE_VERIFICATION.md) |
-| 2 设计 | [系统设计](design/SDD.md)、[接口契约](design/API_CONTRACT.md)、[架构决策](design/adr/ADR-001-stage3-foundation.md)、[阶段 4 架构决策](design/adr/ADR-002-course-content-and-qa.md)、[测试计划](verification/TEST_PLAN.md) |
+| 2 设计 | [系统设计](design/SDD.md)、[接口契约](design/API_CONTRACT.md)、[数据存储与 13 张表](design/DATA_MODEL.md)、[架构决策](design/adr/ADR-001-stage3-foundation.md)、[阶段 4 架构决策](design/adr/ADR-002-course-content-and-qa.md)、[测试计划](verification/TEST_PLAN.md) |
 | 3 骨架 | [测试报告](verification/TEST_REPORT.md)、[部署与运维](DEPLOY_AND_OPS.md) |
 | 4 核心编码 | 账号与课程管理、课程资料、检索问答、课程资料/检索问答视图（见 SRS FR-04~FR-06、API 契约与测试报告阶段 4 节）；逐项交付说明见[阶段 4 交付说明](STAGE4_DELIVERY.md) |
 
