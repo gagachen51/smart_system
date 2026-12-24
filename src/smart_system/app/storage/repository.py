@@ -35,10 +35,17 @@ class SqliteRepository:
 
     def list_courses(self) -> list[Course]:
         rows = self.connection.execute(
-            "SELECT id, code, name, term, visibility FROM courses ORDER BY code"
+            "SELECT id, code, name, term, visibility, schedule FROM courses ORDER BY code"
         )
         return [
-            Course(row["id"], row["code"], row["name"], row["term"], Visibility(row["visibility"]))
+            Course(
+                row["id"],
+                row["code"],
+                row["name"],
+                row["term"],
+                Visibility(row["visibility"]),
+                row["schedule"],
+            )
             for row in rows
         ]
 

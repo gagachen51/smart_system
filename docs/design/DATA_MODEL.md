@@ -31,7 +31,7 @@
 | core v1 | `app_secrets` | 应用级密钥键值 |
 | 内核迁移管理 | `schema_migrations` | 已应用迁移（component, version, name, applied_at） |
 | app v1 | `account_profiles` | 账号业务角色档案（student / teacher / admin） |
-| app v1 | `courses` | 课程（代码唯一、可见范围） |
+| app v1 | `courses` | 课程（代码唯一、可见范围；app v3 增加上课时间 `schedule`） |
 | app v1 | `course_members` | 课程名册（student 选课 / teacher 授课） |
 | app v2 | `documents` | 课程资料（类型、状态机、正文、留存） |
 | app v2 | `chunks` | 资料切片（检索单位） |
@@ -85,7 +85,7 @@
 
 ### 3.2 迁移管理表
 
-**`schema_migrations`**：`component`、`version`、`name`、`applied_at`，主键 `(component, version)`。迁移按组件独立编号、只追加版本；当前应用记录为 `("core", 1)`、`("app", 1)`、`("app", 2)`，重复 `init-db` 返回 `APPLIED=[]`。
+**`schema_migrations`**：`component`、`version`、`name`、`applied_at`，主键 `(component, version)`。迁移按组件独立编号、只追加版本；当前应用记录为 `("core", 1)`、`("app", 1)`、`("app", 2)`、`("app", 3)`，重复 `init-db` 返回 `APPLIED=[]`。
 
 ### 3.3 应用表（app v1）
 
@@ -95,7 +95,7 @@
 
 **`courses`**（课程）
 
-`id` INTEGER PK；`code` TEXT UNIQUE 且去空白非空；`name`、`term` 非空；`visibility` CHECK ∈ {enrolled, public} 默认 `enrolled`。课程代码重复由唯一约束拒绝（规则 BR-17，接口 409）。
+`id` INTEGER PK；`code` TEXT UNIQUE 且去空白非空；`name`、`term` 非空；`visibility` CHECK ∈ {enrolled, public} 默认 `enrolled`；`schedule` TEXT 默认 `''`（上课时间，0~80 字符，app v3 增加，可选）。课程代码重复由唯一约束拒绝（规则 BR-17，接口 409）。
 
 **`course_members`**（名册）
 
@@ -158,9 +158,10 @@ schema_migrations / system_params / app_secrets  独立
 | `core` | core | 1 | `core_accounts_sessions_audit_params` | `core_accounts`、`core_sessions`、`audit_logs`（含触发器）、`system_params`、`app_secrets` |
 | `app` | app | 1 | `course_catalog` | `account_profiles`、`courses`、`course_members` |
 | `app` | app | 2 | `course_content_and_qa` | `documents`、`chunks`、`qa_records`、`qa_citations` |
+| `app` | app | 3 | `course_schedule` | `ALTER TABLE courses ADD COLUMN schedule TEXT NOT NULL DEFAULT ''`（上课时间） |
 
-- 已应用迁移只追加，不改历史；`Database.migrate()` 在一个 `BEGIN IMMEDIATE` 事务内按顺序执行未应用项并写 `schema_migrations`；首次初始化输出 `APPLIED=[["core", 1], ["app", 1], ["app", 2]]`，第二次为空。
-- 阶段 4 只新增 `app` v2，未改动 `core` v1 与 `app` v1。
+- 已应用迁移只追加，不改历史；`Database.migrate()` 在一个 `BEGIN IMMEDIATE` 事务内按顺序执行未应用项并写 `schema_migrations`；首次初始化输出 `APPLIED=[["core", 1], ["app", 1], ["app", 2], ["app", 3]]`，第二次为空。
+- 阶段 4 新增 `app` v2；`app` v3（上课时间）只给 `courses` 追加一列 `schedule`，不新增表、不改既有列，也不改动 `core` v1 与 `app` v1。
 
 ## 6. 安全与隐私
 

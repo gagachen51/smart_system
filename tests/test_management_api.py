@@ -116,11 +116,17 @@ def test_course_create_update_unique_code_and_audit(client, ctx, admin):
     created = client.post(
         "/api/courses",
         headers=admin_headers,
-        json={"code": "SE101", "name": "软件工程", "term": "2026 秋"},
+        json={
+            "code": "SE101",
+            "name": "软件工程",
+            "term": "2026 秋",
+            "schedule": "周一 1-2 节",
+        },
     )
     assert created.status_code == 201, created.text
     course = created.json()["data"]
     assert course["visibility"] == "enrolled"
+    assert course["schedule"] == "周一 1-2 节"
     course_id = course["id"]
 
     duplicate = client.post(
@@ -134,17 +140,22 @@ def test_course_create_update_unique_code_and_audit(client, ctx, admin):
     updated = client.put(
         f"/api/courses/{course_id}",
         headers=admin_headers,
-        json={"name": "软件工程（2 版）", "visibility": "public"},
+        json={"name": "软件工程（2 版）", "visibility": "public", "schedule": "周三 3-4 节"},
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["data"]["name"] == "软件工程（2 版）"
     assert updated.json()["data"]["visibility"] == "public"
     assert updated.json()["data"]["term"] == "2026 秋"
+    assert updated.json()["data"]["schedule"] == "周三 3-4 节"
 
     invalid = client.put(
         f"/api/courses/{course_id}", headers=admin_headers, json={"visibility": "private"}
     )
     assert invalid.status_code == 422
+    long_schedule = client.put(
+        f"/api/courses/{course_id}", headers=admin_headers, json={"schedule": "周" * 81}
+    )
+    assert long_schedule.status_code == 422
     extra = client.put(f"/api/courses/{course_id}", headers=admin_headers, json={"code": "HACK"})
     assert extra.status_code == 422
     missing = client.put(

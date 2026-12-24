@@ -49,7 +49,14 @@ def test_course_visibility_uses_current_role_and_memberships(client, ctx, role, 
     content = response.json()
     assert content["ok"] is True
     assert [course["code"] for course in content["data"]["courses"]] == codes
-    assert set(content["data"]["courses"][0]) == {"id", "code", "name", "term", "visibility"}
+    assert set(content["data"]["courses"][0]) == {
+        "id",
+        "code",
+        "name",
+        "term",
+        "visibility",
+        "schedule",
+    }
 
 
 def test_no_course_access_returns_empty_list(client, ctx):

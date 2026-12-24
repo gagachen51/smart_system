@@ -21,7 +21,7 @@
 |---|---|---|
 | 账户 | `id`、`password_hash`、`status`、`must_change_password` | 账号标识、敏感密码摘要、账户状态、首次改密标记。 |
 | 业务资料 | `account_id`、`role`、`display_name` | 账户的一对一角色档案。 |
-| 课程 | `id`、`code`、`name`、`term`、`visibility` | 必填；代码唯一；可见范围为 `enrolled` 或 `public`，默认 `enrolled`。 |
+| 课程 | `id`、`code`、`name`、`term`、`visibility`、`schedule` | 必填；代码唯一；可见范围为 `enrolled` 或 `public`，默认 `enrolled`；`schedule` 为可选上课时间（0~80 字，默认空）。 |
 | 课程成员 | `course_id`、`account_id`、`relation` | 课程与账户的关系。`student` 表示选课，`teacher` 表示授课。 |
 | 资料 | `id`、`course_id`、`title`、`doc_type`、`status`、`content`、`char_count`、`uploader_id`、`reason`、`retention_until`、`created_at`、`updated_at`、`published_at` | `doc_type∈{md,txt}`；`status` 见 ST-02；默认留存 180 天（到期后由管理员清理）。 |
 | 切片 | `id`、`document_id`、`seq`、`text`、`char_count` | 按空行分段、每段不超过 600 字，段内超长按 600 字继续切分；未发布资料的切片不参与检索。 |

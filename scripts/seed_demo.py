@@ -25,11 +25,11 @@ DEMO_ACCOUNTS = (
     ("demo-student-2", Role.STUDENT, "演示学生二"),
 )
 DEMO_COURSES = (
-    ("DEMO-CS102", "数据库原理", "教学演示", "enrolled"),
-    ("DEMO-SE101", "软件工程", "教学演示", "public"),
-    ("DEMO-DS201", "数据结构", "教学演示", "enrolled"),
-    ("DEMO-OS301", "操作系统", "教学演示", "public"),
-    ("DEMO-NET401", "计算机网络", "教学演示", "enrolled"),
+    ("DEMO-CS102", "数据库原理", "教学演示", "enrolled", "周一 1-2 节"),
+    ("DEMO-SE101", "软件工程", "教学演示", "public", "周二 3-4 节"),
+    ("DEMO-DS201", "数据结构", "教学演示", "enrolled", "周三 1-2 节"),
+    ("DEMO-OS301", "操作系统", "教学演示", "public", "周四 3-4 节"),
+    ("DEMO-NET401", "计算机网络", "教学演示", "enrolled", "周五 1-2 节"),
 )
 DEMO_MEMBERS = (
     ("DEMO-CS102", "demo-teacher", "teacher"),
@@ -169,10 +169,14 @@ def main() -> int:
     with context.db.transaction() as connection:
         connection.executemany(
             """
-            INSERT INTO courses (code, name, term, visibility) VALUES (?, ?, ?, ?)
+            INSERT INTO courses (code, name, term, visibility, schedule) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(code) DO NOTHING
             """,
             DEMO_COURSES,
+        )
+        connection.executemany(
+            "UPDATE courses SET schedule = ? WHERE code = ? AND (schedule IS NULL OR trim(schedule) = '')",
+            [(schedule, code) for code, _name, _term, _visibility, schedule in DEMO_COURSES],
         )
 
     for account_id, role, display_name in DEMO_ACCOUNTS:
