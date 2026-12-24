@@ -35,7 +35,7 @@
 
 ### 1.4 前端和验证
 - 前端（经典脚本，沿用会话 Cookie 与 CSRF，未引入构建）：
-  - 新视图 `app/web/views/documents.js`：课程选择、资料列表与状态标签、上传表单（仅 `can_manage` 显示）、重试/通过/驳回/下架操作（含原因输入）；**点击资料标题可展开/收起正文**（`GET /api/documents/{id}`，未发布资料对非管理员仍按 BR-13 返回 404），学生可点击已发布讲义直接阅读正文。
+  - 新视图 `app/web/views/documents.js`：课程选择、资料列表与状态标签、上传表单（仅 `can_manage` 显示）、重试/通过/驳回/下架操作（含原因输入）；**点击资料卡片、标题或“查看正文”可展开/收起正文**（`GET /api/documents/{id}`，未发布资料对非管理员仍按 BR-13 返回 404），学生可点击已发布讲义直接阅读正文；`index.html` 对 `documents.js`、`workspace.css` 加版本参数 `?v=3` 防止旧缓存。
   - 新视图 `app/web/views/qa.js`：课程选择、资料检索、课程提问、检索结果/回答与参考来源卡片。
   - `index.html` 加入 `#nav` 与两个脚本标签；`boot.js` 改为 `core.start({home:'courses'})` + `core.refresh()` 渲染视图；`views/courses.js` 增加 `navLabel`；`workspace.css` 追加样式。
 - 演示数据：`scripts/seed_demo.py` 在原有 2 门 `DEMO-` 课程之上追加 3 个演示账号（`demo-teacher`/`demo-student`/`demo-student-2`，密码 `Passw0rd!`）、3 条成员关系、3 份资料（2 份已发布、1 份待审核）和 6 个切片；可重复执行（第二次新增 0）。

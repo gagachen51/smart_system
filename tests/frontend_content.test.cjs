@@ -30,12 +30,12 @@ test('documents view renders escaped courses, documents and manager controls', a
   assert.match(html, /data-doc-action="offline"/);
   assert.match(html, /data-doc-open="5"/);
   assert.match(html, /data-doc-open="6"/);
-  assert.match(html, /点击标题查看正文/);
+  assert.match(html, /查看正文/);
   assert.deepEqual(h.calls.map((call) => call.url), ['/api/courses', '/api/courses/1/documents']);
   assert.equal(h.calls[1].init.credentials, 'same-origin');
 });
 
-test('documents view opens a document detail on title click and closes it again', async () => {
+test('documents view opens a document detail on click and closes it again', async () => {
   const h = harness();
   h.respond((url) => {
     if (url === '/api/courses') {
@@ -56,33 +56,44 @@ test('documents view opens a document detail on title click and closes it again'
   const view = h.app.core.getView('documents');
   assert.equal(typeof view.after, 'function');
   const handlers = {};
+  const list = {
+    addEventListener(type, handler) {
+      if (type === 'click') handlers.click = handler;
+    }
+  };
   const target = {
-    querySelector() { return null; },
-    querySelectorAll(selector) {
-      if (selector === '[data-doc-open]') {
-        return [{
-          getAttribute(name) { return name === 'data-doc-open' ? '5' : null; },
-          addEventListener(type, handler) { handlers.open = handler; }
-        }];
-      }
-      if (selector === '[data-doc-close]') {
-        return [{
-          addEventListener(type, handler) { handlers.close = handler; }
-        }];
-      }
+    querySelector(selector) {
+      return selector === '.doc-list' ? list : null;
+    },
+    querySelectorAll() {
       return [];
     }
   };
   view.after(target);
-  await handlers.open();
+  assert.equal(typeof handlers.click, 'function');
+  function itemClick() {
+    return {
+      target: {
+        closest(selector) {
+          if (selector === 'input, textarea, select, [data-doc-action], .doc-actions') return null;
+          if (selector === '[data-doc-id]') {
+            return { getAttribute(name) { return name === 'data-doc-id' ? '5' : null; } };
+          }
+          return null;
+        }
+      }
+    };
+  }
+  await handlers.click(itemClick());
   const opened = await h.app.core.renderView('documents');
   assert.ok(opened.includes('正文 &lt;b&gt;内容&lt;/b&gt;'));
   assert.ok(opened.includes('data-doc-close="5"'));
   assert.match(opened, /共 2 个切片/);
   assert.equal(h.calls[h.calls.length - 1].url, '/api/documents/5');
-  await handlers.close();
+  await handlers.click(itemClick());
   const closed = await h.app.core.renderView('documents');
   assert.ok(!closed.includes('data-doc-close="5"'));
+  assert.match(closed, /查看正文/);
 });
 
 test('documents view hides upload form for non-managers and shows empty list', async () => {

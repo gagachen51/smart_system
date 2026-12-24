@@ -1,7 +1,7 @@
 /* 经典脚本：课程资料视图（阶段 4）。
  * 通过核心 SEApp.core 发请求；不复制业务规则，只负责展示与调用接口。
  * 资料可见性与审核权限由服务端判定，页面只按 can_manage 决定是否显示管理控件。
- * 点击资料标题可展开正文（GET /api/documents/{id}，未发布资料对非管理员返回 404）。
+ * 点击资料卡片/标题/“查看正文”可展开正文（GET /api/documents/{id}，未发布资料对非管理员返回 404）。
  */
 (function (root) {
   'use strict';
@@ -64,14 +64,17 @@
 
   function documentItem(doc, canManage, detail) {
     const status = doc.status;
-    const open = detail && String(detail.id) === String(doc.id);
+    const open = Boolean(detail && String(detail.id) === String(doc.id));
+    const toggle = open
+      ? '<span class="doc-open-hint">已展开</span>'
+      : '<button type="button" class="link-button" data-doc-open="' + core.esc(doc.id) + '">查看正文</button>';
     return '<li class="card doc-item" data-doc-id="' + core.esc(doc.id) + '">' +
       '<div class="doc-head"><h3><button type="button" class="doc-title-link" data-doc-open="' +
       core.esc(doc.id) + '" title="点击查看正文">' + core.esc(doc.title) + '</button></h3>' +
       '<span class="pill status-' + core.esc(status) + '">' +
       core.esc(STATUS_LABELS[status] || status) + '</span></div>' +
-      '<p class="doc-meta">' + core.esc(doc.doc_type) + ' · ' + core.esc(doc.char_count) + ' 字' +
-      ' · <span class="doc-open-hint">' + (open ? '已展开' : '点击标题查看正文') + '</span></p>' +
+      '<p class="doc-meta">' + core.esc(doc.doc_type) + ' · ' + core.esc(doc.char_count) + ' 字 · ' +
+      toggle + '</p>' +
       (doc.reason ? '<p class="doc-reason-text">原因：' + core.esc(doc.reason) + '</p>' : '') +
       (open ? detailBlock(detail) : '') +
       (canManage ? managerControls(doc) : '') +
@@ -165,23 +168,18 @@
           }
         });
       }
-      target.querySelectorAll('[data-doc-open]').forEach(function (button) {
-        button.addEventListener('click', async function () {
-          const documentId = button.getAttribute('data-doc-open');
-          openDocumentId = String(openDocumentId) === String(documentId) ? null : documentId;
-          try {
-            await core.refresh();
-          } catch (error) {
-            core.toast(error.message || '加载失败', { error: true });
-          }
-        });
-      });
-      target.querySelectorAll('[data-doc-close]').forEach(function (button) {
-        button.addEventListener('click', async function () {
-          openDocumentId = null;
+      const list = target.querySelector('.doc-list');
+      if (list) {
+        list.addEventListener('click', async function (event) {
+          /* 各按钮/输入框有自己的动作；其他区域（标题、卡片空白、“查看正文/收起”）都用于展开/收起正文。 */
+          if (event.target.closest('input, textarea, select, [data-doc-action], .doc-actions')) return;
+          const item = event.target.closest('[data-doc-id]');
+          if (!item) return;
+          const documentId = item.getAttribute('data-doc-id');
+          openDocumentId = String(openDocumentId) === String(documentId) ? null : String(documentId);
           await core.refresh();
         });
-      });
+      }
       target.querySelectorAll('[data-doc-action]').forEach(function (button) {
         button.addEventListener('click', async function () {
           const action = button.getAttribute('data-doc-action');
