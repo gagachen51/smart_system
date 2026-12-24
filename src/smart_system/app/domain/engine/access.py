@@ -38,7 +38,7 @@ def require_course(repository: Any, course_id: int) -> Course:
 def require_visible_course(
     repository: Any, account_id: str, profile: AccountProfile, course: Course
 ) -> None:
-    """BR-11: students see enrolled/public courses, teachers their taught courses."""
+    """BR-11: course content requires membership (students must join; admin sees all)."""
 
     if profile.role == Role.ADMIN:
         return

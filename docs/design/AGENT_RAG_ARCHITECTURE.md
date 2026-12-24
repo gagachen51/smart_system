@@ -88,6 +88,17 @@ RagEngine (app/domain/engine/rag.py)
 - **课件文件**：`CourseFileService` 在事务外解析上传文件（复用 `file_parser`），`DocumentEngine.create_file_document` 写入资料与切片并调用 `save_document_file` 保存原始二进制；`GET /documents/{id}/download` 依据课程可见性/管理权限返回原文件或生成的文本。
 - **索引一致性**：`ContentRepository.delete_chunks` / `delete_document` 会同步删除 `embedding_index` 中相应 `document` 切片记录；`RagEngine._embed_and_index` 在维度元数据缺失/不一致或检索向量维度不符时强制重建候选向量，避免 SQLite 复用主键导致的陈旧索引问题。
 
+### 课程可见性与成员校验（app v11 权限补丁）
+
+- **规则**（`rules.can_view_course`）：管理员可见全部课程；学生 / 教师必须具有对应角色的课程成员关系才能查看课程内容。`visibility=public` 只决定「课程库可发现 + 学生无需邀请码直接加入」，**不再**允许非成员读取资料或使用课程 Agent。
+- **发现与加入分离**（`rules.can_discover_course`）：`GET /api/course-library` 对未加入学生仍列出公开课（`joined=false, can_join=true`），学生可 `POST /api/courses/join {course_id}` 直接加入；加入后 `GET /api/courses` 才会出现该课程，`/api/courses/{id}/documents`、`/api/documents/{id}`、`/api/documents/{id}/download`、作业列表/详情/提问/提交与 Agent 选课才可用。
+- **强制校验点**：
+  - `require_visible_course`（资料列表/详情/下载、按课程 QA、缺口提交等）→ 非成员 403（`BR-11`）；
+  - `_validate_workspace_courses` / `_visible_courses` → Agent 只能选择已加入课程；
+  - `RagEngine.retrieve`、`course_retrieve` → 对工作区中引用的官方课程再按 `_visible_courses` 过滤（防止历史工作区遗留非成员公开课）；
+  - `AssignmentEngine._require_student_access` → 作业全部学生端接口要求课程学生成员关系；
+  - 前端 `WorkspaceModal` 将未加入课程置灰并提示到「我的课程库」加入；「课程资料」仅展示已加入课程。
+
 ## 5. 校历、作息与课表智能解析
 
 - **文本 / 表格**（`app/domain/rag/timetable_import.py`）：

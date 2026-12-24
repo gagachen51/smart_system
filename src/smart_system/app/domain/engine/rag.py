@@ -33,7 +33,7 @@ from ..rag.timetable import (
     format_week_answer,
     is_timetable_question,
 )
-from ..rules import can_view_course, chunk_text
+from ..rules import can_discover_course, can_view_course, chunk_text
 from .access import require_profile
 
 MAX_PROVIDER_NAME = 60
@@ -406,7 +406,6 @@ class RagEngine:
 
     def list_course_library(self, account_id: str) -> dict[str, Any]:
         profile = require_profile(self.repository, account_id)
-        visible = self._visible_courses(account_id)
         member_ids = (
             set(self.repository.member_course_ids(account_id, profile.role))
             if profile.role != Role.ADMIN
@@ -414,8 +413,12 @@ class RagEngine:
         )
         official = []
         official_names: set[str] = set()
-        for course in visible.values():
+        for course in self.repository.list_courses():
             joined = int(course.id) in member_ids
+            # Members (and admin) see their courses; non-member students may only *discover*
+            # public courses here so they can join them explicitly. Content stays membership-only.
+            if not can_discover_course(profile.role, course.visibility, joined):
+                continue
             can_join = (
                 profile.role == Role.STUDENT
                 and not joined
@@ -1633,7 +1636,14 @@ class RagEngine:
         embedding_provider = self.provider_runtime(account_id, "embedding")
         if embedding_provider is None:
             return {"hits": [], "missing": "embedding", "rerank_used": False}
-        courses = self.repository.workspace_course_ids(workspace_id)
+        # Defense in depth: even if a workspace still references a course the account is not
+        # (or no longer) a member of, only member-visible courses are eligible for retrieval.
+        allowed_courses = self._visible_courses(account_id)
+        courses = [
+            course_id
+            for course_id in self.repository.workspace_course_ids(workspace_id)
+            if int(course_id) in allowed_courses
+        ]
         custom_course_ids = self.repository.workspace_custom_course_ids(workspace_id)
         candidates: list[dict[str, Any]] = []
         for row in self.repository.list_published_chunks_for_courses(courses):
@@ -1826,6 +1836,8 @@ class RagEngine:
         embedding_provider = self.provider_runtime(account_id, "embedding")
         if embedding_provider is None:
             return {"hits": [], "missing": "embedding", "rerank_used": False}
+        if int(course_id) not in self._visible_courses(account_id):
+            return {"hits": [], "missing": None, "rerank_used": False}
         candidates: list[dict[str, Any]] = []
         for row in self.repository.list_published_chunks_for_courses([int(course_id)]):
             candidates.append(

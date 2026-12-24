@@ -529,17 +529,24 @@ export default function WorkspaceModal({
                         <div className="course-checks">
                           {official.map((course) => {
                             const checked = draft.course_ids.includes(course.id);
+                            const selectable = teacher || course.joined === true;
                             return (
                               <button
                                 key={course.id}
-                                className={'course-check' + (checked ? ' checked' : '') + (teacher ? ' locked' : '')}
-                                onClick={() => toggleCourse(course.id)}
+                                className={
+                                  'course-check' +
+                                  (checked ? ' checked' : '') +
+                                  (teacher || !selectable ? ' locked' : '')
+                                }
+                                onClick={() => selectable && toggleCourse(course.id)}
+                                title={selectable ? undefined : '请先在「我的课程库」加入这门课程'}
                               >
                                 <span className="check-box">{checked && <Check size={13} />}</span>
                                 <span className="course-check-body">
                                   <strong>{course.name}</strong>
                                   <small>
                                     {course.code} · {course.term} · {course.visibility === 'public' ? '公开课' : '成员课'}
+                                    {!selectable ? ' · 未加入，请先在「我的课程库」加入' : ''}
                                   </small>
                                 </span>
                               </button>

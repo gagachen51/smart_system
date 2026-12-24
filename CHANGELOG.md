@@ -2,6 +2,19 @@
 
 ## 未发布
 
+### 修复：未加入课程的学生可查看教师资料 / 作业（app v11 权限补丁）
+
+- **问题**：`can_view_course` 对学生放行 `visibility=public` 的非成员，导致未加入课程的学生在「课程资料 / 课程库 / Agent 选课 / 检索问答」中可读取公开课的教师资料（公开课在演示数据与教师开课选项中存在）；作业接口本身已要求成员关系，但课程资料与课程 Agent 使用仍存在绕过成员校验的入口。
+- **权限收紧**：`can_view_course` 改为「管理员或课程成员」才可见；`can_discover_course` 新增并仅用于课程库发现（未加入学生仍可看到公开课、`joined=false / can_join=true`，点「直接加入公开课」或 `POST /api/courses/join {course_id}` 加入）。新增/收紧的校验点：
+  - `GET /api/courses`：学生只返回已加入课程；
+  - `GET /api/courses/{id}/documents`、`GET /api/documents/{id}`、`GET /api/documents/{id}/download`、`POST /api/courses/{id}/documents/file`、`/api/qa/*`、缺口提交：非成员 403；
+  - `POST/PUT /api/workspaces` 选课：`_validate_workspace_courses` 仅允许已加入课程；
+  - `RagEngine.retrieve` 与 `course_retrieve`：对工作区引用课程按 `_visible_courses` 二次过滤，历史遗留的非成员课程不再参与检索；
+  - 作业列表/详情/作答/提问/提交继续要求课程学生成员关系（`_require_student_access`）。
+- **前端**：Agent 配置中未加入的课程置灰并提示「请先在『我的课程库』加入」；「课程资料」空状态、课程库弹窗、开课可见性选项（公开课=无需邀请码直接加入，加入后可见资料）文案同步调整。
+- **测试**：`test_courses_api.py` 更新可见性规则并新增 `test_course_discoverability_rule`（5 组）与 `test_public_course_content_requires_membership`；`test_documents_api.py`、`test_gaps_and_quiz.py`、`test_platform_and_teaching.py` 改为「加入后访问」断言；`test_assignments.py` 增加非成员通知/作业访问断言；全量 pytest 102 项通过，`verify_release.py` PASSED。
+- **文档**：README、CHANGELOG、`docs/design/AGENT_RAG_ARCHITECTURE.md`、`docs/DEPLOY_AND_OPS.md`、`docs/README.md`、`系统架构设计报告.md`、`测试报告.md` 同步。
+
 ### 教学闭环（教师端）：课件预览下载 + 课程 Agent 出题/批改/PPT 讲稿 + 学生 AI 作业（app v11）
 
 让系统同时服务师生：教师端不再只是“开课 + 发资料”，而是每门课一个课程 Agent 承担出题、批改、备课；学生端从“问资料”延伸到“做作业并边做边问 Agent”。

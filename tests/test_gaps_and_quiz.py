@@ -172,6 +172,8 @@ def test_quiz_generation_grading_and_wrong_book(client, ctx, admin):
     )
 
     student = login(client, "s1")
+    joined = client.post("/api/courses/join", headers=student, json={"course_id": course_id})
+    assert joined.status_code == 200, joined.text
     for kind, model in (("chat", "fake-chat"), ("embedding", "fake-embed")):
         made = client.post(
             "/api/settings/providers",
