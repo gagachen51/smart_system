@@ -1,8 +1,10 @@
 # 后续成员对接文档
 
+> **当前版本（app v10）提示**：系统已从阶段 3/4 的经典脚本页面升级为「课程 Agent + React SPA + RAG 混合检索」版本。接手请优先阅读 [系统架构设计报告](../系统架构设计报告.md)、[测试报告](../测试报告.md) 与 [Agent 工作区与 RAG 架构](design/AGENT_RAG_ARCHITECTURE.md)；本页下方阶段 4 的记录为历史基线（其中"浏览器用经典脚本注册视图"等描述已不再适用，当前前端为 `frontend/` 下的 React SPA，构建到 `app/web/spa/`）。
+
 ## 接手入口
 
-从 `main` 建功能分支。按 [README](../README.md) 启动本地服务，再用演示数据验证课程页和管理员首登改密。查阅 [SRS](requirements/SRS.md) 的已定业务规则、[API 契约](design/API_CONTRACT.md)和[测试报告](verification/TEST_REPORT.md)。
+从 `main` 建功能分支。按 [README](../README.md) 启动本地服务，再用演示数据验证课程页和管理员首登改密。查阅 [系统架构设计报告](../系统架构设计报告.md)（当前架构）、[SRS](requirements/SRS.md)（阶段 1 需求基线）、[API 契约](design/API_CONTRACT.md)（阶段 3/4 兼容接口）和[测试报告](../测试报告.md)。
 
 | 接入点 | 路径 | 责任 |
 |---|---|---|
@@ -10,7 +12,7 @@
 | 数据访问 | `src/smart_system/app/storage/` | 在现有 `app` 命名空间追加迁移，仓储在调用者事务中运行。 |
 | 模块装配 | `src/smart_system/app/service/container.py` | 组装仓储、时钟和外部适配器。 |
 | HTTP 接口 | `src/smart_system/app/api/` | 使用 `/api`、共享会话与统一错误结构，保持路由薄。 |
-| 浏览器 | `src/smart_system/app/web/` | 用 `SEApp.core.api()` 发请求，以 `registerView()` 注册经典脚本视图。 |
+| 浏览器 | `frontend/src/`（构建到 `src/smart_system/app/web/spa/`） | 当前主界面为 React SPA；`app/web/views/*.js` 为阶段 4 历史页面脚本，仅作兼容保留。 |
 | 验证 | `tests/`、`scripts/verify_release.py` | 数据库和凭据使用临时目录，提交前运行测试。 |
 
 ## 后续工作衔接

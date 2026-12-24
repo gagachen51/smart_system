@@ -15,6 +15,7 @@
 - **校历与作息设置**（「我的课表 → 校历与作息」）：配置第一周开始日期、学期总周数、周次校准偏移，以及每天节数、第一节课时间、每节课时长、课间休息、午休安排；系统自动生成每节上下课时间。课表问答会按当前周次过滤（支持 `1-16周`、`1-8周(单)`、`9-16周(双)`、`1,3,5-7`、每周、排除周次等），自动补齐上下课时间，并回答“现在第几周”“明天有什么课”“这周有什么课”“午休多久”“一节课多久”“第5节几点上课”“一天几节课”等问题；
 - 模型服务由用户在「模型服务设置」中自行接入：支持 DeepSeek、OpenAI、通义百炼、智谱、Kimi、SiliconFlow、Ollama 及任意 OpenAI 兼容对话/Embedding 接口与 Rerank 接口；
 - 检索采用 Qdrant 向量库 + BM25 + RRF 融合 + 证据门控 + 可选重排，无足够依据时明确拒答。
+- **主页对话附件**：聊天输入框左侧回形针或拖拽即可上传 **PDF / Word(.docx) / PPT(.pptx) / Excel(.xlsx) / TXT / MD / CSV** 及 **MP3 / WAV / M4A / MP4** 等音视频（单文件 ≤50MB，单会话 ≤12 个）；文档直接解析、音视频用本地 whisper 转写，作为当前会话的临时资料参与检索并带「对话附件」引用作答。
 
 ## 本地运行
 
@@ -55,8 +56,10 @@ python -X utf8 scripts/verify_release.py
 
 ## 项目导航
 
-- [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)
-- [成员对接](docs/HANDOFF.md)与[项目文档索引](docs/README.md)
+- [系统架构设计报告](系统架构设计报告.md)（app v10 总体架构、模块、流程、数据、接口、安全与部署设计）
+- [测试报告](测试报告.md)（app v10 测试环境、89 项后端测试、前端/原型测试、发布自检、端到端实测与缺陷记录）
+- [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)（详细能力说明、数据模型与 API 列表）
+- [部署与运维](docs/DEPLOY_AND_OPS.md) · [成员对接](docs/HANDOFF.md) · [项目文档索引](docs/README.md)
 - [团队并行工作流（Phase 0 冻结）](docs/TEAM_WORKFLOW.md)与[基线对齐 ADR](docs/ADR-001-baseline-alignment.md)
 - [TASK-01 认证/资料流水线](docs/tasks/TASK-01-auth-doc-pipeline.md) · [TASK-02 检索问答/SSE/纠错](docs/tasks/TASK-02-rag-qa-engine.md) · [TASK-03 原生前端](docs/tasks/TASK-03-web-frontend.md) · [TASK-04 平台运营/交付](docs/tasks/TASK-04-platform-ops.md)
 - `src/smart_system/` 包含业务应用（`app/`）和通用内核（`core/`）。
