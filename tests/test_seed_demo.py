@@ -40,8 +40,8 @@ def test_seed_demo_creates_accounts_members_documents_idempotently(tmp_path):
     first = _run(["scripts/seed_demo.py"], env_extra=env)
     assert "DEMO_COURSES_READY=true" in first.stdout
     assert "DEMO_ACCOUNTS_READY=3" in first.stdout
-    assert "DEMO_DOCUMENTS_READY=3" in first.stdout
-    assert "DEMO_CHUNKS_READY=6" in first.stdout
+    assert "DEMO_DOCUMENTS_READY=13" in first.stdout
+    assert "DEMO_CHUNKS_READY=33" in first.stdout
 
     second = _run(["scripts/seed_demo.py"], env_extra=env)
     assert "DEMO_DOCUMENTS_READY=0" in second.stdout
@@ -62,8 +62,8 @@ def test_seed_demo_creates_accounts_members_documents_idempotently(tmp_path):
         connection.close()
     assert accounts == 3
     assert profiles == 3
-    assert courses == 2
-    assert members == 3
-    assert documents == 3
-    assert published == 2
-    assert chunks == 6
+    assert courses == 5
+    assert members == 8
+    assert documents == 13
+    assert published == 8
+    assert chunks == 33
