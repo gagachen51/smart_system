@@ -1,5 +1,7 @@
 # API 契约（阶段 3 + 阶段 4）
 
+> 历史基线说明：本文记录阶段 3/4 的兼容接口（当前仍由 `/api` 提供）。当前版本（app v10）的完整接口分组与新增接口（模型服务、Agent、会话、对话附件、课表、校历作息、教师开课、缺口、自测、运维后台等，共 64 条路径 / 83 个操作）见根目录《系统架构设计报告》第 6 节、[Agent 工作区与 RAG 架构](AGENT_RAG_ARCHITECTURE.md) 第 7 节或运行时 `/openapi.json`。
+
 浏览器和 API 共用服务地址（同源）。开发环境 OpenAPI 由 `/openapi.json` 动态提供。所有写请求需要会话 Cookie 与 `X-CSRF-Token`。成功统一返回 `{"ok":true,"data":...,"message":"..."}`，失败统一返回 `{"ok":false,"error":{"code","message","rule","details"}}`。
 
 ## 认证与课程（阶段 3，未改动）

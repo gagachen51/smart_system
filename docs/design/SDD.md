@@ -2,6 +2,8 @@
 
 > 版本 0.2 · 阶段 4 设计基线 · 2026-12-17
 
+> 历史基线说明：本文描述阶段 4（app v2，经典脚本前端）的设计。当前版本（app v10）的系统架构、模块划分、数据模型与部署形态见根目录《系统架构设计报告》（`../../系统架构设计报告.md`）与 [Agent 工作区与 RAG 架构](AGENT_RAG_ARCHITECTURE.md)。
+
 ```mermaid
 flowchart LR
     Web[浏览器经典脚本] --> API[FastAPI 路由]

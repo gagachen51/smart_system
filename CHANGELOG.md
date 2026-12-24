@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 文档补全：系统架构设计报告 + 测试报告（app v10）
+
+- 新增根目录 [系统架构设计报告](系统架构设计报告.md)：系统上下文与分层架构、模块与引擎组合、RAG / 对话附件 / 课表校历 / 模型服务 / 教师开课与自测等关键流程、app v10 数据模型（34 张业务表 + 迁移演进）、接口分组（64 条路径 / 83 个操作）、安全设计、部署架构、关键设计取舍、版本演进与非功能局限，含 mermaid 图与代码规模统计。
+- 新增根目录 [测试报告](测试报告.md)：测试环境（本地 Windows / Python 3.13 / Node 22 / Edge，CI ubuntu-latest Python 3.12 / Node 24）、测试策略、执行汇总（pytest 89、Node 8、原型 64、发布自检 PASSED、GitHub Actions CI 成功、浏览器端到端 5 附件实测）、89 项用例明细、需求覆盖矩阵、缺陷与处理记录（含 7 条本阶段修复项）、遗留问题与测试结论。
+- 同步文档索引：`README.md`、`docs/README.md` 增加当前版本交付文档入口，`docs/HANDOFF.md` 更新接手入口与前端说明，`docs/verification/TEST_REPORT.md`、`TEST_PLAN.md`、`docs/design/SDD.md`、`API_CONTRACT.md` 增加历史基线说明并指向新报告；`docs/DEPLOY_AND_OPS.md` 与 `docs/design/AGENT_RAG_ARCHITECTURE.md` 保持 app v10 现状。
+
 ### 主页对话附件：上传文档 / 音视频并基于它回答（feature/rag-qa-engine，app v10）
 
 主页聊天输入框新增附件能力：Word / PDF / PPT / Excel / TXT / CSV / MD 与 MP3 / WAV / M4A / MP4 等文件直接上传，系统会解析（音视频本地语音转写）成可检索文本，并作为**当前会话的临时资料**参与混合检索与引用回答。
