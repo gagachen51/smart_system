@@ -257,9 +257,11 @@ def test_teacher_opens_course_publishes_document_and_student_joins(client, ctx, 
     lib_before = client.get("/api/course-library", headers=other).json()["data"]
     pub_before = {item["id"]: item for item in lib_before["official"]}[public_id]
     assert pub_before["joined"] is False and pub_before["can_join"] is True
+    assert client.get(f"/api/courses/{public_id}/documents", headers=other).status_code == 403
 
     joined_public = client.post("/api/courses/join", headers=other, json={"course_id": public_id})
     assert joined_public.status_code == 200, joined_public.text
+    assert client.get(f"/api/courses/{public_id}/documents", headers=other).status_code == 200
     lib_after = client.get("/api/course-library", headers=other).json()["data"]
     pub_after = {item["id"]: item for item in lib_after["official"]}[public_id]
     assert pub_after["joined"] is True

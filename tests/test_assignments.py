@@ -374,6 +374,7 @@ def test_assignment_full_loop_from_teacher_agent_to_graded_report(client, ctx):
         == 403
     )
     assert client.get("/api/assignments", headers=outsider).json()["data"]["assignments"] == []
+    assert client.get("/api/notifications", headers=outsider).json()["data"]["unread"] == 0
 
 
 def test_teacher_lecture_ppt_generation_and_download(client, ctx):

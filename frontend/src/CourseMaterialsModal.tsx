@@ -149,7 +149,7 @@ export default function CourseMaterialsModal({
                   <div className="empty-inline">加载中…</div>
                 ) : courses.length === 0 ? (
                   <div className="empty-inline small">
-                    还没有可查看的课程。先在「我的课程库」输入老师给的邀请码加入课程。
+                    还没有可查看的课程。请先在「我的课程库」输入老师给的邀请码，或直接加入公开课；加入后才能查看资料与作业。
                   </div>
                 ) : (
                   <div className="teach-list">

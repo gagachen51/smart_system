@@ -227,7 +227,7 @@ export default function CourseLibraryModal({
                 <h2>
                   <Library size={20} /> 我的课程库
                 </h2>
-                <p className="modal-sub">管理自定义课程与资料，供 Agent 勾选使用</p>
+                <p className="modal-sub">管理自定义课程与资料；教师课程需先加入（邀请码或直接加入公开课），加入后才能查看资料、作业并使用课程 Agent</p>
               </div>
               <button className="icon-btn" onClick={onClose} aria-label="关闭">
                 <X size={18} />

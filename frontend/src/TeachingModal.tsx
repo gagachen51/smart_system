@@ -496,7 +496,7 @@ export default function TeachingModal({
                           onChange={(event) => setForm({ ...form, visibility: event.target.value })}
                         >
                           <option value="enrolled">仅凭邀请码加入（推荐）</option>
-                          <option value="public">公开课，学生可直接加入</option>
+                          <option value="public">公开课（学生无需邀请码即可加入，加入后可见资料）</option>
                         </select>
                       </label>
                       <button className="btn primary sm full" type="submit" disabled={busy === 'create'}>

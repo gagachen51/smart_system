@@ -161,7 +161,7 @@ def test_document_validation_and_course_visibility(client, ctx, admin):
     assert hidden.status_code == 403
     assert hidden.json()["error"]["rule"] == "BR-11"
 
-    # 公开课程：非成员学生可读已发布资料，但不能管理
+    # 公开课程：非成员学生可发现并无需邀请码直接加入，但加入前不能读取资料；加入后只读可见
     admin_headers = login(client, "admin1")
     public_course, _ = _prepare_public(client, admin_headers)
     admin_doc = _upload(client, admin_headers, public_course, title="公开讲义", content="公开课程正文")
@@ -173,6 +173,10 @@ def test_document_validation_and_course_visibility(client, ctx, admin):
         json={"decision": "approve"},
     ).status_code == 200
     outsider = login(client, "s2")
+    assert client.get(f"/api/courses/{public_course}/documents", headers=outsider).status_code == 403
+    assert client.get(f"/api/documents/{admin_doc_id}", headers=outsider).status_code == 403
+    joined = client.post("/api/courses/join", headers=outsider, json={"course_id": public_course})
+    assert joined.status_code == 200, joined.text
     public_list = client.get(f"/api/courses/{public_course}/documents", headers=outsider)
     assert public_list.status_code == 200
     assert [item["id"] for item in public_list.json()["data"]["documents"]] == [admin_doc_id]

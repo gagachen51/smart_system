@@ -8,12 +8,23 @@ from .models import Role, Visibility
 
 
 def can_view_course(role: Role, visibility: Visibility, is_member: bool) -> bool:
-    """BR-11 and PR-02. Membership must match the account's role."""
+    """BR-11 and PR-02: course content requires membership (admins see all).
+
+    ``visibility`` only controls discoverability/joining: a public course can be joined
+    without an invite code, but reading its materials and assignments still requires
+    course membership. Membership must match the account's role.
+    """
     if role == Role.ADMIN:
         return True
-    if role == Role.TEACHER:
-        return is_member
-    return role == Role.STUDENT and (is_member or visibility == Visibility.PUBLIC)
+    return bool(is_member)
+
+
+def can_discover_course(role: Role, visibility: Visibility, is_member: bool) -> bool:
+    """Courses that may appear in the course library for browsing/joining."""
+
+    if can_view_course(role, visibility, is_member):
+        return True
+    return role == Role.STUDENT and visibility == Visibility.PUBLIC
 
 
 # ---------------------------------------------------------------------------
