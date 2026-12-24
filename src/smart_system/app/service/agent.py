@@ -165,6 +165,15 @@ class AgentService:
             return ["明天有什么课？", "这周课表帮我列一下", "现在第几周？"]
         if prepared.get("route") == "setup_required":
             return ["去设置中配置模型服务", "工作区里可以添加哪些课程？"]
+        if prepared.get("route") == "assignment":
+            tool = (prepared.get("meta") or {}).get("tool")
+            if tool == "assignment_generate":
+                return ["再帮我出一份更侧重应用的作业", "帮我批改这些作业并生成讲解报告"]
+            if tool == "assignment_grade":
+                return ["根据错题再出一份针对性练习", "根据课件生成一份 PPT 讲稿"]
+            return ["根据我的课件出一份练习作业", "帮我批改这些作业并生成讲解报告"]
+        if prepared.get("route") == "lecture":
+            return ["再生成一份 6 页的复习版 PPT 讲稿", "根据课件出一份练习作业"]
         if prepared.get("mode") == "refused":
             return ["换一种说法再问一次", "当前工作区有哪些已发布的课程资料？"]
         citations = prepared.get("citations") or []

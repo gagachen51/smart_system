@@ -3,8 +3,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
   CheckCircle2,
+  ClipboardList,
   Copy,
+  Download,
   FileText,
+  FileUp,
   Flag,
   GraduationCap,
   Loader2,
@@ -14,7 +17,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { api } from './api';
+import { api, apiUpload } from './api';
+import Markdown from './Markdown';
 
 interface TeachingCourse {
   id: number;
@@ -36,6 +40,41 @@ interface DocumentRow {
   char_count: number;
   chunk_count?: number;
   created_at: string;
+  file_name?: string;
+  file_size?: number;
+  has_file?: boolean;
+}
+
+interface AssignmentRow {
+  id: number;
+  course_id: number;
+  course_name: string;
+  title: string;
+  status: string;
+  question_count: number;
+  total_points: number;
+  submissions: number;
+  graded: number;
+  has_report: boolean;
+  average_score?: number | null;
+  created_at: string;
+  published_at?: string | null;
+}
+
+const FILE_ACCEPT =
+  '.pdf,.docx,.pptx,.xlsx,.xlsm,.csv,.tsv,.txt,.md,.markdown,.json,.html,.xml,.mp3,.wav,.m4a,.mp4,.mov,.webm';
+
+const ASSIGNMENT_STATUS: Record<string, string> = {
+  draft: '草稿',
+  published: '已发布',
+  closed: '已关闭',
+};
+
+function sizeLabel(size?: number): string {
+  if (!size) return '';
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`;
+  return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
 interface MemberRow {
@@ -94,6 +133,11 @@ export default function TeachingModal({
   const [form, setForm] = useState({ code: '', name: '', term: '2026 秋', visibility: 'enrolled' });
   const [upload, setUpload] = useState({ title: '', doc_type: 'md', content: '' });
   const [showCreate, setShowCreate] = useState(false);
+  const [uploadMode, setUploadMode] = useState<'text' | 'file'>('text');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [fileTitle, setFileTitle] = useState('');
+  const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
+  const [reportView, setReportView] = useState<{ title: string; md: string } | null>(null);
 
   const selected = useMemo(
     () => courses.find((course) => course.id === selectedId) || null,
@@ -122,14 +166,16 @@ export default function TeachingModal({
   const loadDetail = async (courseId: number) => {
     setDetailLoading(true);
     try {
-      const [docData, memberData, gapData] = await Promise.all([
+      const [docData, memberData, gapData, assignmentData] = await Promise.all([
         api<{ documents: DocumentRow[] }>(`/courses/${courseId}/documents`),
         api<{ members: MemberRow[] }>(`/courses/${courseId}/members`),
         api<{ gaps: GapRow[] }>('/teaching/gaps'),
+        api<{ assignments: AssignmentRow[] }>('/assignments'),
       ]);
       setDocuments(docData.documents || []);
       setMembers(memberData.members || []);
       setGaps(gapData.gaps || []);
+      setAssignments(assignmentData.assignments || []);
     } catch (err: any) {
       setDocuments([]);
       setMembers([]);
@@ -159,6 +205,10 @@ export default function TeachingModal({
     setShowCreate(false);
     setForm({ code: '', name: '', term: '2026 秋', visibility: 'enrolled' });
     setUpload({ title: '', doc_type: 'md', content: '' });
+    setUploadMode('text');
+    setUploadFile(null);
+    setFileTitle('');
+    setReportView(null);
     setBusy('');
   }, [open]);
 
@@ -166,8 +216,10 @@ export default function TeachingModal({
     if (!open || selectedId == null) {
       setDocuments([]);
       setMembers([]);
+      setAssignments([]);
       return;
     }
+    setReportView(null);
     loadDetail(selectedId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, selectedId]);
@@ -234,6 +286,101 @@ export default function TeachingModal({
       onChanged?.();
     } catch (err: any) {
       onToast(err.message || '上传资料失败', true);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const uploadCoursewareFile = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selected) return;
+    if (!uploadFile) {
+      onToast('请先选择要上传的课件文件', true);
+      return;
+    }
+    if (uploadFile.size > 50 * 1024 * 1024) {
+      onToast('文件超过 50MB 上限', true);
+      return;
+    }
+    setBusy('upload-file');
+    try {
+      const form = new FormData();
+      form.append('file', uploadFile, uploadFile.name);
+      if (fileTitle.trim()) form.append('title', fileTitle.trim());
+      const created = await apiUpload<{ id: number; status: string; title: string }>(
+        `/courses/${selected.id}/documents/file`,
+        form,
+      );
+      if (created.status === 'pending_review') {
+        await api(`/documents/${created.id}/review`, {
+          method: 'POST',
+          body: { decision: 'approve' },
+        });
+      }
+      setUploadFile(null);
+      setFileTitle('');
+      onToast(`课件「${created.title}」已解析并发布，学生可查看解析正文并下载原文件`);
+      await loadDetail(selected.id);
+      await loadCourses(selected.id);
+      onChanged?.();
+    } catch (err: any) {
+      onToast(err.message || '上传课件文件失败', true);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const publishAssignment = async (assignment: AssignmentRow) => {
+    if (!selected) return;
+    setBusy('assign-' + assignment.id);
+    try {
+      const result = await api<{ notified: number; already_published?: boolean }>(
+        `/assignments/${assignment.id}/publish`,
+        { method: 'POST' },
+      );
+      onToast(
+        result.already_published
+          ? '这份作业已经发布过了'
+          : `已发布并通知 ${result.notified} 名学生，学生可在「课程作业」中作答`,
+      );
+      await loadDetail(selected.id);
+    } catch (err: any) {
+      onToast(err.message || '发布作业失败', true);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const gradeAssignment = async (assignment: AssignmentRow) => {
+    setBusy('grade-' + assignment.id);
+    try {
+      const result = await api<{ graded: number; report_md: string; title: string }>(
+        `/assignments/${assignment.id}/grade`,
+        { method: 'POST' },
+      );
+      setReportView({ title: result.title, md: result.report_md });
+      onToast(`已批改 ${result.graded} 份提交并生成讲解报告`);
+      if (selected) await loadDetail(selected.id);
+    } catch (err: any) {
+      onToast(err.message || '批改作业失败', true);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const viewAssignmentReport = async (assignment: AssignmentRow) => {
+    setBusy('report-' + assignment.id);
+    try {
+      const data = await api<{ assignment: { title: string; report_md: string } }>(
+        `/assignments/${assignment.id}`,
+      );
+      if (!data.assignment.report_md) {
+        onToast('这份作业还没有生成报告，请先点「批改并生成报告」', true);
+        return;
+      }
+      setReportView({ title: data.assignment.title, md: data.assignment.report_md });
+    } catch (err: any) {
+      onToast(err.message || '读取报告失败', true);
     } finally {
       setBusy('');
     }
@@ -428,47 +575,104 @@ export default function TeachingModal({
                       </button>
                     </div>
 
-                    <form className="teach-upload" onSubmit={uploadDocument}>
-                      <div className="teach-upload-head">
-                        <Upload size={14} /> 发布新资料（保存后立即对学生生效并进入检索）
-                      </div>
-                      <div className="teach-upload-row">
+                    <div className="teach-upload-mode">
+                      <button
+                        type="button"
+                        className={'teach-mode-btn' + (uploadMode === 'text' ? ' active' : '')}
+                        onClick={() => setUploadMode('text')}
+                      >
+                        <FileText size={14} /> 在线编写文本
+                      </button>
+                      <button
+                        type="button"
+                        className={'teach-mode-btn' + (uploadMode === 'file' ? ' active' : '')}
+                        onClick={() => setUploadMode('file')}
+                      >
+                        <FileUp size={14} /> 上传课件文件（学生可下载原文件）
+                      </button>
+                    </div>
+                    {uploadMode === 'text' ? (
+                      <form className="teach-upload" onSubmit={uploadDocument}>
+                        <div className="teach-upload-head">
+                          <Upload size={14} /> 发布新资料（保存后立即对学生生效并进入检索）
+                        </div>
+                        <div className="teach-upload-row">
+                          <label className="field">
+                            <span>资料标题 *</span>
+                            <input
+                              value={upload.title}
+                              maxLength={120}
+                              placeholder="如 第三章 索引与 B+ 树"
+                              onChange={(event) => setUpload({ ...upload, title: event.target.value })}
+                            />
+                          </label>
+                          <label className="field teach-doc-type">
+                            <span>格式</span>
+                            <select
+                              value={upload.doc_type}
+                              onChange={(event) => setUpload({ ...upload, doc_type: event.target.value })}
+                            >
+                              <option value="md">Markdown</option>
+                              <option value="txt">纯文本</option>
+                            </select>
+                          </label>
+                        </div>
                         <label className="field">
-                          <span>资料标题 *</span>
-                          <input
-                            value={upload.title}
-                            maxLength={120}
-                            placeholder="如 第三章 索引与 B+ 树"
-                            onChange={(event) => setUpload({ ...upload, title: event.target.value })}
+                          <span>资料正文 *</span>
+                          <textarea
+                            rows={4}
+                            value={upload.content}
+                            placeholder="粘贴讲义、课件文字、作业要求、考试范围、重点提示等；系统会自动切片，学生提问时标注出处。"
+                            onChange={(event) => setUpload({ ...upload, content: event.target.value })}
                           />
                         </label>
-                        <label className="field teach-doc-type">
-                          <span>格式</span>
-                          <select
-                            value={upload.doc_type}
-                            onChange={(event) => setUpload({ ...upload, doc_type: event.target.value })}
-                          >
-                            <option value="md">Markdown</option>
-                            <option value="txt">纯文本</option>
-                          </select>
-                        </label>
-                      </div>
-                      <label className="field">
-                        <span>资料正文 *</span>
-                        <textarea
-                          rows={4}
-                          value={upload.content}
-                          placeholder="粘贴讲义、课件文字、作业要求、考试范围、重点提示等；系统会自动切片，学生提问时标注出处。"
-                          onChange={(event) => setUpload({ ...upload, content: event.target.value })}
-                        />
-                      </label>
-                      <div className="teach-upload-foot">
-                        <button className="btn primary sm" type="submit" disabled={busy === 'upload'}>
-                          {busy === 'upload' ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
-                          上传并发布
-                        </button>
-                      </div>
-                    </form>
+                        <div className="teach-upload-foot">
+                          <button className="btn primary sm" type="submit" disabled={busy === 'upload'}>
+                            {busy === 'upload' ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+                            上传并发布
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <form className="teach-upload" onSubmit={uploadCoursewareFile}>
+                        <div className="teach-upload-head">
+                          <FileUp size={14} /> 上传课件 / 讲稿文件（自动解析为可检索资料，并保留原文件供学生下载）
+                        </div>
+                        <div className="teach-upload-row">
+                          <label className="field">
+                            <span>资料标题（可选，默认用文件名）</span>
+                            <input
+                              value={fileTitle}
+                              maxLength={120}
+                              placeholder="如 第三章 死锁 课件"
+                              onChange={(event) => setFileTitle(event.target.value)}
+                            />
+                          </label>
+                          <label className="field teach-doc-type">
+                            <span>选择文件 *</span>
+                            <input
+                              type="file"
+                              accept={FILE_ACCEPT}
+                              onChange={(event) => setUploadFile(event.target.files?.[0] || null)}
+                            />
+                          </label>
+                        </div>
+                        <p className="teach-upload-hint">
+                          支持 PDF / Word(.docx) / PPT(.pptx) / Excel(.xlsx) / TXT / MD / CSV，以及 MP3 / MP4 等音视频（自动转写为讲稿文本），单文件 ≤50MB。发布后学生可在「课程资料」查看解析正文并下载原文件。
+                        </p>
+                        <div className="teach-upload-foot">
+                          <button className="btn primary sm" type="submit" disabled={busy === 'upload-file' || !uploadFile}>
+                            {busy === 'upload-file' ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
+                            {busy === 'upload-file' ? '解析并发布中…' : '上传并发布'}
+                          </button>
+                          {uploadFile && (
+                            <span className="teach-file-picked">
+                              {uploadFile.name} · {sizeLabel(uploadFile.size)}
+                            </span>
+                          )}
+                        </div>
+                      </form>
+                    )}
 
                     <div className="teach-section-head">
                       <span>
@@ -487,6 +691,9 @@ export default function TeachingModal({
                             <div className="teach-doc-body">
                               <strong>{doc.title}</strong>
                               <small>
+                                {doc.has_file
+                                  ? `${doc.file_name || '课件文件'} · ${sizeLabel(doc.file_size)} · `
+                                  : ''}
                                 {doc.doc_type.toUpperCase()} · {doc.char_count} 字
                                 {doc.chunk_count ? ` · ${doc.chunk_count} 段切片` : ''}
                               </small>
@@ -494,6 +701,16 @@ export default function TeachingModal({
                             <span className={'adm-doc-status status-' + doc.status}>
                               {STATUS_LABELS[doc.status] || doc.status}
                             </span>
+                            {doc.status === 'published' && (
+                              <a
+                                className="btn ghost xs teach-doc-download"
+                                href={`/api/documents/${doc.id}/download`}
+                                download
+                                title={doc.has_file ? '下载老师上传的原始课件文件' : '下载资料文本'}
+                              >
+                                <Download size={12} /> 下载
+                              </a>
+                            )}
                             {doc.status === 'pending_review' && (
                               <button
                                 className="btn green xs"
@@ -505,6 +722,102 @@ export default function TeachingModal({
                             )}
                           </div>
                         ))}
+                      </div>
+                    )}
+
+                    {(() => {
+                      const courseAssignments = assignments.filter((item) => item.course_id === selected.id);
+                      return (
+                        <>
+                          <div className="teach-section-head">
+                            <span>
+                              <ClipboardList size={14} /> 课程作业（AI 生成与批改）
+                            </span>
+                            <em>{courseAssignments.length} 份</em>
+                          </div>
+                          <p className="teach-upload-hint">
+                            在下方课程 Agent 对话里说「根据我的课件和讲稿，出一份练习作业」生成草稿并发布；说「帮我批改这些作业，并统计错题情况，生成讲解报告」即可自动批改简答题并生成讲解报告。
+                          </p>
+                          {courseAssignments.length === 0 ? (
+                            <div className="empty-inline small">还没有作业。打开课程 Agent，让它根据课件出一份练习作业吧。</div>
+                          ) : (
+                            <div className="teach-assignments">
+                              {courseAssignments.map((item) => (
+                                <div key={item.id} className="teach-assignment">
+                                  <div className="teach-doc-body">
+                                    <strong>{item.title}</strong>
+                                    <small>
+                                      {ASSIGNMENT_STATUS[item.status] || item.status} · {item.question_count} 题 ·{' '}
+                                      {item.total_points} 分 · {item.submissions} 份提交
+                                      {item.graded ? `（${item.graded} 份已批改）` : ''}
+                                      {item.average_score != null ? ` · 平均 ${item.average_score} 分` : ''}
+                                    </small>
+                                  </div>
+                                  <span className={'adm-doc-status status-' + (item.status === 'published' ? 'published' : item.status === 'draft' ? 'pending_review' : 'offline')}>
+                                    {ASSIGNMENT_STATUS[item.status] || item.status}
+                                  </span>
+                                  {item.status === 'draft' && (
+                                    <button
+                                      className="btn green xs"
+                                      disabled={busy === 'assign-' + item.id}
+                                      onClick={() => void publishAssignment(item)}
+                                    >
+                                      {busy === 'assign-' + item.id ? (
+                                        <Loader2 size={12} className="spin" />
+                                      ) : (
+                                        <Upload size={12} />
+                                      )}
+                                      发布并通知学生
+                                    </button>
+                                  )}
+                                  {item.status === 'published' && item.submissions > 0 && (
+                                    item.has_report ? (
+                                      <button
+                                        className="btn ghost xs"
+                                        disabled={busy === 'report-' + item.id}
+                                        onClick={() => void viewAssignmentReport(item)}
+                                      >
+                                        <BookOpen size={12} /> 查看讲解报告
+                                      </button>
+                                    ) : (
+                                      <button
+                                        className="btn primary xs"
+                                        disabled={busy === 'grade-' + item.id}
+                                        onClick={() => void gradeAssignment(item)}
+                                      >
+                                        {busy === 'grade-' + item.id ? (
+                                          <Loader2 size={12} className="spin" />
+                                        ) : (
+                                          <CheckCircle2 size={12} />
+                                        )}
+                                        批改并生成报告
+                                      </button>
+                                    )
+                                  )}
+                                  {item.status === 'published' && item.submissions === 0 && (
+                                    <span className="mini-tag">等待学生提交</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+
+                    {reportView && (
+                      <div className="teach-report">
+                        <div className="teach-report-head">
+                          <strong>
+                            <ClipboardList size={14} /> 《{reportView.title}》批改与讲解报告
+                          </strong>
+                          <button className="icon-btn" onClick={() => setReportView(null)} aria-label="关闭报告">
+                            <X size={15} />
+                          </button>
+                        </div>
+                        <div className="teach-report-body">
+                          <Markdown content={reportView.md} />
+                        </div>
                       </div>
                     )}
 

@@ -18,7 +18,9 @@ from ..rag.academic import (
     term_week_info,
     week_matches,
 )
+from ..rag.assignment import is_assignment_generate_intent, is_assignment_grade_intent
 from ..rag.hybrid import apply_rerank, hybrid_retrieve
+from ..rag.lecture import is_lecture_intent
 from ..rag.prompt import (
     REFUSAL_TEXT,
     build_extractive_answer,
@@ -608,8 +610,69 @@ class RagEngine:
                 cleaned.append(cid)
         return cleaned
 
+    def _ensure_teacher_course_workspaces(
+        self, account_id: str, profile: Any, *, now: datetime | None = None, ip: str = ""
+    ) -> list[Any]:
+        """Teachers get one dedicated Agent per taught course (no cross-course mixing)."""
+
+        timestamp = now or self.clock.now()
+        courses = sorted(self.repository.teaching_courses(account_id), key=lambda row: int(row["id"]))
+        rows = self.repository.list_workspaces(account_id)
+        if not courses:
+            if rows:
+                return rows
+            workspace_id = self.repository.insert_workspace(
+                account_id, name="我的教学空间", include_timetable=False, now=timestamp
+            )
+            self.repository.set_workspace_courses(workspace_id, [])
+            self.repository.set_workspace_custom_courses(workspace_id, [])
+            self.audit.write(
+                actor_id=account_id,
+                actor_role=profile.role.value,
+                action="workspace.create_default",
+                target_type="workspace",
+                target_id=str(workspace_id),
+                details={"courses": 0, "teacher": True},
+                ip=ip,
+                now=timestamp,
+            )
+            return self.repository.list_workspaces(account_id)
+        result: list[Any] = []
+        for course in courses:
+            course_id = int(course["id"])
+            matched = None
+            for row in rows:
+                if self.repository.workspace_course_ids(int(row["id"])) == [course_id]:
+                    matched = row
+                    break
+            if matched is None:
+                workspace_id = self.repository.insert_workspace(
+                    account_id,
+                    name=str(course["name"] or "课程")[:MAX_WORKSPACE_NAME],
+                    include_timetable=False,
+                    now=timestamp,
+                )
+                self.repository.set_workspace_courses(workspace_id, [course_id])
+                self.repository.set_workspace_custom_courses(workspace_id, [])
+                self.audit.write(
+                    actor_id=account_id,
+                    actor_role=profile.role.value,
+                    action="workspace.create_course_agent",
+                    target_type="workspace",
+                    target_id=str(workspace_id),
+                    details={"course_id": course_id},
+                    ip=ip,
+                    now=timestamp,
+                )
+                matched = self.repository.get_workspace(workspace_id)
+            result.append(matched)
+        return result
+
     def list_workspaces(self, account_id: str, *, now: datetime | None = None, ip: str = "") -> dict[str, Any]:
         profile = require_profile(self.repository, account_id)
+        if profile.role == Role.TEACHER:
+            rows = self._ensure_teacher_course_workspaces(account_id, profile, now=now, ip=ip)
+            return {"workspaces": [self._workspace_dict(row) for row in rows]}
         rows = self.repository.list_workspaces(account_id)
         if not rows:
             timestamp = now or self.clock.now()
@@ -643,6 +706,10 @@ class RagEngine:
         ip: str = "",
     ) -> dict[str, Any]:
         profile = require_profile(self.repository, account_id)
+        if profile.role == Role.TEACHER:
+            raise Forbidden(
+                "教师端 Agent 按所授课程自动创建（一门课一个 Agent），无需手动新建", rule="PR-05"
+            )
         cleaned_name = str(name or "").strip()
         if not cleaned_name or len(cleaned_name) > MAX_WORKSPACE_NAME:
             raise ValidationFailed("Workspace name must be 1-60 characters")
@@ -689,13 +756,22 @@ class RagEngine:
             raise ValidationFailed("Workspace name must be 1-60 characters")
         new_timetable = bool(workspace["include_timetable"]) if include_timetable is None else include_timetable
         timestamp = now or self.clock.now()
+        if profile.role == Role.TEACHER:
+            if course_ids is not None:
+                cleaned = self._validate_workspace_courses(account_id, course_ids)
+                if set(cleaned) != set(self.repository.workspace_course_ids(workspace_id)):
+                    raise Forbidden("教师 Agent 固定对应所授课程，不能更换或跨课程组合", rule="PR-05")
+            if custom_course_ids is not None:
+                cleaned_custom = self._validate_workspace_custom_courses(account_id, custom_course_ids)
+                if set(cleaned_custom) != set(self.repository.workspace_custom_course_ids(workspace_id)):
+                    raise Forbidden("教师课程 Agent 不混合自定义课程", rule="PR-05")
         self.repository.update_workspace(
             workspace_id, name=new_name, include_timetable=new_timetable, now=timestamp
         )
-        if course_ids is not None:
+        if course_ids is not None and profile.role != Role.TEACHER:
             cleaned = self._validate_workspace_courses(account_id, course_ids)
             self.repository.set_workspace_courses(workspace_id, cleaned)
-        if custom_course_ids is not None:
+        if custom_course_ids is not None and profile.role != Role.TEACHER:
             cleaned_custom = self._validate_workspace_custom_courses(account_id, custom_course_ids)
             self.repository.set_workspace_custom_courses(workspace_id, cleaned_custom)
         self.audit.write(
@@ -718,6 +794,8 @@ class RagEngine:
     ) -> None:
         profile = require_profile(self.repository, account_id)
         self._owned_workspace(account_id, workspace_id)
+        if profile.role == Role.TEACHER:
+            raise Forbidden("教师课程 Agent 随所授课程自动维护，不能删除", rule="PR-05")
         self.repository.delete_workspace(workspace_id)
         self.audit.write(
             actor_id=account_id,
@@ -1458,6 +1536,7 @@ class RagEngine:
         candidates: list[dict[str, Any]],
         provider: dict[str, Any],
         now: datetime,
+        force: bool = False,
     ) -> tuple[str, int] | None:
         from ...integrations.vector_store import collection_name
 
@@ -1484,25 +1563,36 @@ class RagEngine:
         missing = [
             c for c in candidates if not _state(c) or _state(c)[0] != signature  # type: ignore[index]
         ]
-        existing = [
-            state
+        existing_dims = {
+            int(state[1])
             for state in list(doc_states.values())
             + list(note_states.values())
             + list(custom_states.values())
             + list(attachment_states.values())
-            if state[0] == signature
-        ]
-        dim = existing[0][1] if existing else 0
+            if state[0] == signature and int(state[1]) > 0
+        }
+        if force:
+            missing = list(candidates)
         if not missing:
-            return (collection_name(signature, dim), dim) if dim else None
+            if len(existing_dims) == 1:
+                dim = next(iter(existing_dims))
+                return (collection_name(signature, dim), dim)
+            # Dimension metadata is missing or inconsistent; rebuild all vectors for this batch.
+            missing = list(candidates) if existing_dims else []
+            if not missing:
+                return None
         collection = ""
+        dim = 0
         batch_size = 24
         for start in range(0, len(missing), batch_size):
             batch = missing[start : start + batch_size]
             vectors = self.gateway.embed([item["text"][:4000] for item in batch], provider)
             if not vectors:
                 raise ValidationFailed("Embedding provider returned no vectors")
-            dim = len(vectors[0])
+            batch_dim = len(vectors[0])
+            if dim and batch_dim != dim:
+                raise ValidationFailed("Embedding provider returned inconsistent vector dimensions")
+            dim = batch_dim
             collection = collection_name(signature, dim)
             points = []
             for item, vector in zip(batch, vectors):
@@ -1622,7 +1712,20 @@ class RagEngine:
         collection, dim = indexed
         query_vector = self.gateway.embed([query], embedding_provider)[0]
         if len(query_vector) != dim:
-            raise ValidationFailed("Embedding dimension changed; please re-index by changing provider")
+            # Stale index metadata (e.g. provider dimension changed): rebuild every candidate vector once.
+            indexed = self._embed_and_index(
+                account_id=account_id,
+                workspace_id=workspace_id,
+                candidates=candidates,
+                provider=embedding_provider,
+                now=now,
+                force=True,
+            )
+            if indexed is None:
+                return {"hits": [], "missing": None, "rerank_used": False}
+            collection, dim = indexed
+            if len(query_vector) != dim:
+                raise ValidationFailed("Embedding dimension changed; please re-index by changing provider")
         from qdrant_client import models as qmodels
 
         should: list[Any] = []
@@ -1708,6 +1811,127 @@ class RagEngine:
         return {"hits": enriched, "missing": None, "rerank_used": rerank_used}
 
 
+    def course_retrieve(
+        self,
+        account_id: str,
+        course_id: int,
+        query: str,
+        *,
+        now: datetime,
+        top_k: int | None = None,
+        workspace_id: int = 0,
+    ) -> dict[str, Any]:
+        """Retrieve published chunks of a single course (used by assignment/lecture tools)."""
+
+        embedding_provider = self.provider_runtime(account_id, "embedding")
+        if embedding_provider is None:
+            return {"hits": [], "missing": "embedding", "rerank_used": False}
+        candidates: list[dict[str, Any]] = []
+        for row in self.repository.list_published_chunks_for_courses([int(course_id)]):
+            candidates.append(
+                {
+                    "source_type": "document",
+                    "chunk_id": int(row["chunk_id"]),
+                    "note_chunk_id": None,
+                    "custom_chunk_id": None,
+                    "attachment_chunk_id": None,
+                    "document_id": int(row["document_id"]),
+                    "course_id": int(row["course_id"]),
+                    "course_name": row["course_name"],
+                    "document_title": row["title"],
+                    "text": row["text"],
+                }
+            )
+        if not candidates:
+            return {"hits": [], "missing": None, "rerank_used": False}
+        indexed = self._embed_and_index(
+            account_id=account_id,
+            workspace_id=workspace_id,
+            candidates=candidates,
+            provider=embedding_provider,
+            now=now,
+        )
+        if indexed is None:
+            return {"hits": [], "missing": None, "rerank_used": False}
+        collection, dim = indexed
+        query_vector = self.gateway.embed([query], embedding_provider)[0]
+        if len(query_vector) != dim:
+            # Stale index metadata (e.g. provider dimension changed): rebuild every candidate vector once.
+            indexed = self._embed_and_index(
+                account_id=account_id,
+                workspace_id=workspace_id,
+                candidates=candidates,
+                provider=embedding_provider,
+                now=now,
+                force=True,
+            )
+            if indexed is None:
+                return {"hits": [], "missing": None, "rerank_used": False}
+            collection, dim = indexed
+            if len(query_vector) != dim:
+                raise ValidationFailed("Embedding dimension changed; please re-index by changing provider")
+        from qdrant_client import models as qmodels
+
+        search_filter = qmodels.Filter(
+            should=[
+                qmodels.Filter(
+                    must=[
+                        qmodels.FieldCondition(key="source_type", match=qmodels.MatchValue(value="document")),
+                        qmodels.FieldCondition(
+                            key="course_id", match=qmodels.MatchValue(value=int(course_id))
+                        ),
+                    ]
+                )
+            ]
+        )
+        limit = max(self.settings.retrieval_candidates if self.settings else 20, 10)
+        results = self.vector_store.search(collection, query_vector, limit=limit, filter_=search_filter)
+        index_by_key = {
+            (candidate["source_type"], self._candidate_source_id(candidate)): index
+            for index, candidate in enumerate(candidates)
+        }
+        dense_scores: dict[int, float] = {}
+        for result in results:
+            payload = result["payload"]
+            key = (payload.get("source_type"), int(payload.get("source_id", 0)))
+            idx = index_by_key.get(key)
+            if idx is not None:
+                dense_scores[idx] = max(0.0, float(result["score"]))
+        hits = hybrid_retrieve(
+            query,
+            candidates,
+            dense_scores=dense_scores,
+            top_k=top_k or 4,
+            threshold=0.16,
+        )
+        rerank_used = False
+        rerank_provider = self.provider_runtime(account_id, "rerank")
+        if hits and rerank_provider is not None and (self.settings.rerank_enabled if self.settings else True):
+            try:
+                scores = self.gateway.rerank(query, [hit["text"][:1500] for hit in hits], rerank_provider)
+                hits = apply_rerank(hits, scores, top_k=top_k or 4)
+                rerank_used = True
+            except Exception:
+                rerank_used = False
+        return {
+            "hits": [{**hit, "snippet": snippet(hit.get("text", ""), 220)} for hit in hits],
+            "missing": None,
+            "rerank_used": rerank_used,
+        }
+
+    def _teacher_course_for_workspace(self, account_id: str, profile: Any, workspace_id: int) -> Any | None:
+        """Return the single course row when a teacher's workspace is its course Agent."""
+
+        if profile.role != Role.TEACHER:
+            return None
+        course_ids = self.repository.workspace_course_ids(int(workspace_id))
+        if len(course_ids) != 1:
+            return None
+        course_id = int(course_ids[0])
+        if not self.repository.is_member(course_id, account_id, "teacher"):
+            return None
+        return self.repository.get_course(course_id)
+
     # ------------------------------------------------------------------
     # Agent conversation orchestration support
     # ------------------------------------------------------------------
@@ -1789,6 +2013,23 @@ class RagEngine:
             "question": cleaned,
             "title": title,
         }
+        teacher_course = self._teacher_course_for_workspace(account_id, profile, int(workspace["id"]))
+        if teacher_course is not None:
+            if is_assignment_grade_intent(cleaned):
+                return self.teacher_grade_reply(
+                    account_id, profile, conversation, workspace, teacher_course, cleaned, timestamp,
+                    base=base, ip=ip,
+                )
+            if is_assignment_generate_intent(cleaned):
+                return self.teacher_generate_assignment(
+                    account_id, profile, conversation, workspace, teacher_course, cleaned, timestamp,
+                    base=base, ip=ip,
+                )
+            if is_lecture_intent(cleaned):
+                return self.teacher_generate_lecture(
+                    account_id, profile, conversation, workspace, teacher_course, cleaned, timestamp,
+                    base=base, ip=ip,
+                )
         if is_timetable_question(cleaned) and bool(workspace["include_timetable"]):
             term_row = self.repository.get_academic_term(account_id)
             bell_row = self.repository.get_bell_schedule(account_id)

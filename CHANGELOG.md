@@ -2,6 +2,22 @@
 
 ## 未发布
 
+### 教学闭环（教师端）：课件预览下载 + 课程 Agent 出题/批改/PPT 讲稿 + 学生 AI 作业（app v11）
+
+让系统同时服务师生：教师端不再只是“开课 + 发资料”，而是每门课一个课程 Agent 承担出题、批改、备课；学生端从“问资料”延伸到“做作业并边做边问 Agent”。
+
+- **课件文件上传 · 学生查看与下载**：`POST /api/courses/{course_id}/documents/file`（multipart，≤50MB，复用 `file_parser` 解析 docx/pdf/pptx/xlsx/txt/md/csv 与音视频转写）在事务外解析，`DocumentEngine.create_file_document` 写入资料/切片并把原文件存入新表 `document_files`（`documents` 增加 `file_name/mime/file_size`）；`GET /api/documents/{id}/download` 按课程可见性/管理权限返回原文件（`?inline=1` 预览，UTF-8 文件名），纯文本资料生成 `.md`/`.txt`。教师工作台新增「上传课件文件（可下载原文件）」模式、资料行下载按钮；学生端新增「课程资料」入口（`CourseMaterialsModal.tsx`）按课程在线预览解析正文并下载课件。
+- **教师端：一门课一个课程 Agent**：`RagEngine.list_workspaces` 为教师按所授课程自动创建/复用单课程 Agent（`include_timetable=false`）；`create_workspace` / `delete_workspace` 对教师拒绝（`PR-05`），`update_workspace` 禁止改绑课程/混入自定义课程，仅可改名与维护备课补充资料；`WorkspaceModal.tsx` 教师模式只读展示绑定课程与提示；`App.tsx` 教师欢迎语/建议/输入占位符改为出作业、批改报告、生成讲稿场景。
+- **AI 作业闭环**（表 `assignments` / `assignment_attempts` / `assignment_agent_logs` / `notifications`）：
+  - 教师对课程 Agent 说「根据我的课件和讲稿，出一份本节课相关的练习作业」→ `teacher_generate_assignment` 用本课程已发布资料检索片段（`course_retrieve`）让对话模型输出严格 JSON（5 单选 + 2 简答，含 `source_index`），`parse_assignment_payload` 校验后生成草稿；回复附带「AI 作业草稿」卡片，点击「发布给全班学生」→ `POST /api/assignments/{id}/publish` 发布并逐条写站内通知。
+  - 学生端侧栏铃铛未读数与通知面板、侧栏「课程作业」入口（`AssignmentsModal.tsx`）：`GET /api/assignments` 只返回已加入课程的已发布作业，题目经 `public_assignment_questions` 去除答案/解析/参考答案；作答页右侧可「问课程 Agent」（`POST /api/assignments/{id}/ask`，仅基于本课程已发布资料，记录提问/回答/模式/引用，提交后不可再问）；`POST /api/assignments/{id}/submit` 校验必答、客观题即时判分、记录 `agent_used` 与提问摘要并通知教师。
+  - 教师对课程 Agent 说「帮我批改这些作业，并统计错题情况，生成讲解报告」→ `teacher_grade_reply` 批量批改（简答由对话模型按 JSON 评分，解析失败回退关键词覆盖率评分），`build_grading_report` 统计提交数/平均分/最高最低分/逐题错误率/错题名单/Agent 使用情况生成讲解报告（Markdown）存库并返回，同时通知学生；`POST /api/assignments/{id}/grade` 与教师工作台「批改并生成报告」「查看讲解报告」共用同一逻辑；学生端作业详情显示成绩、逐题对错/得分/解析/出处与自己的提问记录。
+- **课堂 PPT 讲稿**：教师对课程 Agent 说「根据我的课件和讲稿，生成一份上课用的 PPT 讲稿」→ `teacher_generate_lecture` 检索本课程资料让模型输出逐页 JSON（title/bullets/notes），`integrations/pptx_export.py`（python-pptx）生成 16:9 可编辑 `.pptx`（含备注讲稿），保存 `lecture_decks`；回复附带讲稿卡片，`GET /api/lecture-decks/{id}/download?format=pptx|md` 仅创建者可下载。
+- **路由与装配**：新增 `routes/assignments.py`、`routes/lecture.py`；`AppEngine` 引擎数 8 → 10（新增 `AssignmentEngine`、`LectureEngine`）；OpenAPI 64 路径 / 83 操作 → 76 路径 / 95 操作。
+- **修复与加固**：删除资料切片/资料时同步清理 `embedding_index`（此前 `delete_chunks` 不清理，SQLite 复用切片 ID 时可能命中陈旧签名/维度导致检索报 “Embedding dimension changed”）；`_embed_and_index` 支持 `force=True` 重建，维度元数据不一致或检索维度不匹配时自动重建全部候选向量，同一批返回维度不一致时报错。
+- 迁移：app v11（`document_files`、`assignments`、`assignment_attempts`、`assignment_agent_logs`、`notifications`、`lecture_decks`；`documents` 新列）。测试：新增 `tests/test_assignments.py` 6 项（课程 Agent 规则与跨课程限制、作业全链路：出题→发布→通知→作答→问 Agent 记录→提交→批改报告、讲稿生成与 .pptx 下载、缺少模型/资料提示、课件上传→发布→学生预览下载/越权与格式校验），迁移测试升至 app v11；全量 pytest 95 项通过。
+- 文档：README、CHANGELOG、`docs/design/AGENT_RAG_ARCHITECTURE.md`、`docs/DEPLOY_AND_OPS.md`、`docs/README.md`、`系统架构设计报告.md`、`测试报告.md` 同步至 app v11；删除「设置弹窗退出卡住」遗留项（用户确认该问题不存在）。
+
 ### 文档补全：系统架构设计报告 + 测试报告（app v10）
 
 - 新增根目录 [系统架构设计报告](系统架构设计报告.md)：系统上下文与分层架构、模块与引擎组合、RAG / 对话附件 / 课表校历 / 模型服务 / 教师开课与自测等关键流程、app v10 数据模型（34 张业务表 + 迁移演进）、接口分组（64 条路径 / 83 个操作）、安全设计、部署架构、关键设计取舍、版本演进与非功能局限，含 mermaid 图与代码规模统计。

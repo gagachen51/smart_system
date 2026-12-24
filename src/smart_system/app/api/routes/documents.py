@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
 
 from ....core.auth.models import AuthSession
 from ....core.http.deps import client_ip, get_session, read_engine, write_engine
 from ....core.http.responses import render, success
 from ...domain.engine.app_engine import AppEngine
+from ...integrations.file_parser import MAX_ATTACHMENT_BYTES
+from ...service.course_files import CourseFileService
 from ..schemas_content import (
     DocumentCreateIn,
     DocumentOfflineIn,
@@ -51,6 +55,57 @@ def upload_course_document(
         ip=client_ip(request),
     )
     return success(data, "Document stored", status_code=201)
+
+
+@router.post(
+    "/courses/{course_id}/documents/file",
+    status_code=201,
+    summary="Upload a courseware file (PDF / Word / PPT / Excel / text / media) for review",
+)
+def upload_course_document_file(
+    course_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Form(default=""),
+    session: AuthSession = Depends(get_session),
+) -> JSONResponse:
+    try:
+        data = file.file.read(MAX_ATTACHMENT_BYTES + 1)
+    finally:
+        try:
+            file.file.close()
+        except Exception:
+            pass
+    service = CourseFileService(request.app.state.ctx)
+    result = service.upload(
+        session.account.id,
+        course_id,
+        filename=file.filename or "课件",
+        content_type=file.content_type or "",
+        data=data,
+        title=title,
+        ip=client_ip(request),
+    )
+    return success(result, "课件已上传并解析，发布后学生可检索、预览和下载", status_code=201)
+
+
+@router.get("/documents/{document_id}/download", summary="Download or preview a document (original file or generated text)")
+def download_document(
+    document_id: int,
+    inline: int = Query(default=0, ge=0, le=1),
+    session: AuthSession = Depends(get_session),
+    engine: AppEngine = Depends(read_engine),
+) -> Response:
+    payload = engine.get_document_download(session.account.id, document_id)
+    filename = payload["filename"]
+    fallback = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or "document"
+    disposition = "inline" if inline else "attachment"
+    headers = {
+        "Content-Disposition": f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename)}",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=0, must-revalidate",
+    }
+    return Response(content=payload["content"], media_type=payload["mime"], headers=headers)
 
 
 @router.post("/documents/purge", summary="Purge documents past their retention date")

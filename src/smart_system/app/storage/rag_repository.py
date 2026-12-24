@@ -1309,3 +1309,346 @@ class _RagRepository:
             params.append(int(workspace_id))
         sql += " ORDER BY a.id DESC LIMIT 50"
         return self.connection.execute(sql, params).fetchall()
+
+    # ------------------------------------------------------------------
+    # Assignments (AI-generated homework), submissions and Agent usage logs
+    # ------------------------------------------------------------------
+    def insert_assignment(
+        self,
+        course_id: int,
+        teacher_id: str,
+        workspace_id: int | None,
+        title: str,
+        instructions: str,
+        questions_json: str,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO assignments (
+                course_id, teacher_id, workspace_id, title, instructions, questions_json,
+                status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)
+            """,
+            (course_id, teacher_id, workspace_id, title, instructions, questions_json, fmt_ts(now), fmt_ts(now)),
+        )
+        return int(cursor.lastrowid)
+
+    def get_assignment(self, assignment_id: int) -> Any:
+        return self.connection.execute(
+            """
+            SELECT a.*, c.name AS course_name, c.code AS course_code,
+                   p.display_name AS teacher_name
+            FROM assignments a
+            JOIN courses c ON c.id = a.course_id
+            LEFT JOIN account_profiles p ON p.account_id = a.teacher_id
+            WHERE a.id = ?
+            """,
+            (assignment_id,),
+        ).fetchone()
+
+    def update_assignment_fields(self, assignment_id: int, fields: dict[str, Any], now: datetime) -> None:
+        allowed = {"status", "report_md", "report_json", "published_at", "title", "instructions"}
+        sets: list[str] = []
+        values: list[Any] = []
+        for key, value in fields.items():
+            if key in allowed:
+                sets.append(f"{key} = ?")
+                values.append(value)
+        if not sets:
+            return
+        sets.append("updated_at = ?")
+        values.append(fmt_ts(now))
+        values.append(assignment_id)
+        self.connection.execute(f"UPDATE assignments SET {', '.join(sets)} WHERE id = ?", values)
+
+    def list_course_assignments(self, course_id: int, status: str | None = None) -> list[Any]:
+        sql = """
+            SELECT a.*, c.name AS course_name, p.display_name AS teacher_name,
+                   (SELECT COUNT(*) FROM assignment_attempts t WHERE t.assignment_id = a.id) AS submissions,
+                   (SELECT COUNT(*) FROM assignment_attempts t
+                     WHERE t.assignment_id = a.id AND t.status = 'graded') AS graded
+            FROM assignments a
+            JOIN courses c ON c.id = a.course_id
+            LEFT JOIN account_profiles p ON p.account_id = a.teacher_id
+            WHERE a.course_id = ?
+        """
+        params: list[Any] = [course_id]
+        if status:
+            sql += " AND a.status = ?"
+            params.append(status)
+        sql += " ORDER BY a.id DESC"
+        return self.connection.execute(sql, params).fetchall()
+
+    def list_assignments_for_teacher(self, account_id: str) -> list[Any]:
+        return self.connection.execute(
+            """
+            SELECT a.*, c.name AS course_name, c.code AS course_code,
+                   (SELECT COUNT(*) FROM assignment_attempts t WHERE t.assignment_id = a.id) AS submissions,
+                   (SELECT COUNT(*) FROM assignment_attempts t
+                     WHERE t.assignment_id = a.id AND t.status = 'graded') AS graded
+            FROM assignments a
+            JOIN courses c ON c.id = a.course_id
+            JOIN course_members m
+              ON m.course_id = a.course_id AND m.relation = 'teacher' AND m.account_id = ?
+            ORDER BY a.id DESC LIMIT 50
+            """,
+            (account_id,),
+        ).fetchall()
+
+    def list_published_assignments_for_student(self, account_id: str) -> list[Any]:
+        return self.connection.execute(
+            """
+            SELECT a.id, a.course_id, a.title, a.instructions, a.questions_json, a.status,
+                   a.created_at, a.published_at, c.name AS course_name, c.code AS course_code,
+                   p.display_name AS teacher_name,
+                   t.id AS attempt_id, t.score AS attempt_score, t.total AS attempt_total,
+                   t.status AS attempt_status, t.created_at AS submitted_at
+            FROM assignments a
+            JOIN courses c ON c.id = a.course_id
+            JOIN course_members m
+              ON m.course_id = a.course_id AND m.relation = 'student' AND m.account_id = ?
+            LEFT JOIN account_profiles p ON p.account_id = a.teacher_id
+            LEFT JOIN assignment_attempts t
+              ON t.assignment_id = a.id AND t.student_id = ?
+            WHERE a.status IN ('published', 'closed')
+            ORDER BY a.published_at DESC, a.id DESC
+            """,
+            (account_id, account_id),
+        ).fetchall()
+
+    def get_assignment_attempt(self, assignment_id: int, student_id: str) -> Any:
+        return self.connection.execute(
+            "SELECT * FROM assignment_attempts WHERE assignment_id = ? AND student_id = ?",
+            (assignment_id, student_id),
+        ).fetchone()
+
+    def get_assignment_attempt_by_id(self, attempt_id: int) -> Any:
+        return self.connection.execute(
+            "SELECT * FROM assignment_attempts WHERE id = ?", (attempt_id,)
+        ).fetchone()
+
+    def insert_assignment_attempt(
+        self,
+        assignment_id: int,
+        student_id: str,
+        *,
+        answers_json: str,
+        objective_score: float,
+        objective_total: float,
+        total: float,
+        agent_used: bool,
+        agent_logs_json: str,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO assignment_attempts (
+                assignment_id, student_id, answers_json, score, total,
+                objective_score, objective_total, status, agent_used, agent_logs_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?, ?)
+            """,
+            (
+                assignment_id,
+                student_id,
+                answers_json,
+                float(objective_score),
+                float(total),
+                float(objective_score),
+                float(objective_total),
+                1 if agent_used else 0,
+                agent_logs_json,
+                fmt_ts(now),
+            ),
+        )
+        return int(cursor.lastrowid)
+
+    def update_assignment_attempt_grading(
+        self,
+        attempt_id: int,
+        *,
+        score: float,
+        grading_json: str,
+        now: datetime,
+    ) -> None:
+        self.connection.execute(
+            """
+            UPDATE assignment_attempts
+            SET score = ?, status = 'graded', grading_json = ?, graded_at = ?
+            WHERE id = ?
+            """,
+            (float(score), grading_json, fmt_ts(now), attempt_id),
+        )
+
+    def list_assignment_attempts(self, assignment_id: int) -> list[Any]:
+        return self.connection.execute(
+            """
+            SELECT t.*, p.display_name AS student_name
+            FROM assignment_attempts t
+            LEFT JOIN account_profiles p ON p.account_id = t.student_id
+            WHERE t.assignment_id = ?
+            ORDER BY t.id
+            """,
+            (assignment_id,),
+        ).fetchall()
+
+    def list_course_student_ids(self, course_id: int) -> list[str]:
+        rows = self.connection.execute(
+            "SELECT account_id FROM course_members WHERE course_id = ? AND relation = 'student' ORDER BY account_id",
+            (course_id,),
+        ).fetchall()
+        return [str(row["account_id"]) for row in rows]
+
+    def list_course_teacher_ids(self, course_id: int) -> list[str]:
+        rows = self.connection.execute(
+            "SELECT account_id FROM course_members WHERE course_id = ? AND relation = 'teacher' ORDER BY account_id",
+            (course_id,),
+        ).fetchall()
+        return [str(row["account_id"]) for row in rows]
+
+    def insert_assignment_agent_log(
+        self,
+        assignment_id: int,
+        student_id: str,
+        *,
+        question_index: int | None,
+        question: str,
+        answer: str,
+        mode: str,
+        citations_json: str,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO assignment_agent_logs (
+                assignment_id, student_id, question_index, question, answer, mode, citations_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                assignment_id,
+                student_id,
+                question_index,
+                question,
+                answer,
+                mode,
+                citations_json,
+                fmt_ts(now),
+            ),
+        )
+        return int(cursor.lastrowid)
+
+    def list_assignment_agent_logs(
+        self, assignment_id: int, student_id: str | None = None
+    ) -> list[Any]:
+        sql = """
+            SELECT l.*, p.display_name AS student_name
+            FROM assignment_agent_logs l
+            LEFT JOIN account_profiles p ON p.account_id = l.student_id
+            WHERE l.assignment_id = ?
+        """
+        params: list[Any] = [assignment_id]
+        if student_id is not None:
+            sql += " AND l.student_id = ?"
+            params.append(student_id)
+        sql += " ORDER BY l.id"
+        return self.connection.execute(sql, params).fetchall()
+
+    # ------------------------------------------------------------------
+    # In-app notifications
+    # ------------------------------------------------------------------
+    def insert_notification(
+        self,
+        account_id: str,
+        *,
+        kind: str,
+        title: str,
+        body: str,
+        link_json: str,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO notifications (account_id, kind, title, body, link_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (account_id, kind, title, body, link_json, fmt_ts(now)),
+        )
+        return int(cursor.lastrowid)
+
+    def list_notifications(self, account_id: str, limit: int = 50) -> list[Any]:
+        return self.connection.execute(
+            """
+            SELECT * FROM notifications WHERE account_id = ?
+            ORDER BY read_at IS NOT NULL, id DESC LIMIT ?
+            """,
+            (account_id, int(limit)),
+        ).fetchall()
+
+    def count_unread_notifications(self, account_id: str) -> int:
+        row = self.connection.execute(
+            "SELECT COUNT(*) AS total FROM notifications WHERE account_id = ? AND read_at IS NULL",
+            (account_id,),
+        ).fetchone()
+        return int(row["total"] if row is not None else 0)
+
+    def mark_notification_read(self, notification_id: int, account_id: str, now: datetime) -> bool:
+        cursor = self.connection.execute(
+            "UPDATE notifications SET read_at = ? WHERE id = ? AND account_id = ? AND read_at IS NULL",
+            (fmt_ts(now), notification_id, account_id),
+        )
+        if cursor.rowcount == 0:
+            row = self.connection.execute(
+                "SELECT id FROM notifications WHERE id = ? AND account_id = ?",
+                (notification_id, account_id),
+            ).fetchone()
+            return row is not None
+        return True
+
+    def mark_all_notifications_read(self, account_id: str, now: datetime) -> int:
+        cursor = self.connection.execute(
+            "UPDATE notifications SET read_at = ? WHERE account_id = ? AND read_at IS NULL",
+            (fmt_ts(now), account_id),
+        )
+        return int(cursor.rowcount)
+
+    # ------------------------------------------------------------------
+    # Lecture decks (teacher Agent -> PPT outline + .pptx)
+    # ------------------------------------------------------------------
+    def insert_lecture_deck(
+        self,
+        account_id: str,
+        *,
+        course_id: int | None,
+        workspace_id: int | None,
+        title: str,
+        slides_json: str,
+        file_name: str,
+        file_size: int,
+        pptx_blob: bytes,
+        now: datetime,
+    ) -> int:
+        cursor = self.connection.execute(
+            """
+            INSERT INTO lecture_decks (
+                account_id, course_id, workspace_id, title, slides_json,
+                file_name, file_size, pptx_blob, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                account_id,
+                course_id,
+                workspace_id,
+                title,
+                slides_json,
+                file_name,
+                int(file_size),
+                pptx_blob,
+                fmt_ts(now),
+            ),
+        )
+        return int(cursor.lastrowid)
+
+    def get_lecture_deck(self, deck_id: int) -> Any:
+        return self.connection.execute(
+            "SELECT * FROM lecture_decks WHERE id = ?", (deck_id,)
+        ).fetchone()

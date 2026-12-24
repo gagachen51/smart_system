@@ -9,8 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 from .admin import AdminEngine
+from .assignments import AssignmentEngine
 from .courses import CourseEngine
 from .documents import DocumentEngine
+from .lectures import LectureEngine
 from .management import ManagementEngine
 from .qa import QaEngine
 from .quiz import QuizEngine
@@ -27,6 +29,8 @@ class AppEngine(
     AdminEngine,
     TeachingEngine,
     QuizEngine,
+    AssignmentEngine,
+    LectureEngine,
 ):
     """One engine instance bound to one transaction."""
 

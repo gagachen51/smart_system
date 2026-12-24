@@ -35,6 +35,7 @@ export default function WorkspaceModal({
   onSelectWorkspace,
   startWithNew = false,
   onOpenLibrary,
+  teacher = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -45,6 +46,7 @@ export default function WorkspaceModal({
   onSelectWorkspace: (id: number) => void;
   startWithNew?: boolean;
   onOpenLibrary?: () => void;
+  teacher?: boolean;
 }) {
   const [library, setLibrary] = useState<CourseLibrary | null>(null);
   const [loadingLibrary, setLoadingLibrary] = useState(false);
@@ -123,6 +125,10 @@ export default function WorkspaceModal({
   };
 
   const startNew = () => {
+    if (teacher) {
+      onToast('教师端 Agent 按所授课程自动创建（一门课一个 Agent），无需手动新建', true);
+      return;
+    }
     setDraft({ name: '', course_ids: [], custom_course_ids: [], include_timetable: true });
     setShowNoteForm(false);
     setQuickOpen(false);
@@ -131,7 +137,7 @@ export default function WorkspaceModal({
   };
 
   const toggleCourse = (courseId: number) => {
-    if (!draft) return;
+    if (!draft || teacher) return;
     setDraft({
       ...draft,
       course_ids: draft.course_ids.includes(courseId)
@@ -246,7 +252,7 @@ export default function WorkspaceModal({
   };
 
   const removeWorkspace = async () => {
-    if (!draft?.id) return;
+    if (!draft?.id || teacher) return;
     const name = draft.name;
     if (!window.confirm(`确定删除 Agent「${name}」吗？其中的会话和个人资料会一并删除。`)) return;
     setBusy('delete');
@@ -327,8 +333,12 @@ export default function WorkspaceModal({
           >
             <div className="modal-head">
               <div>
-                <h2>Agent 配置</h2>
-                <p className="modal-sub">选择一起学习的课程与资料，配置专属课程 Agent</p>
+                <h2>{teacher ? '课程 Agent' : 'Agent 配置'}</h2>
+                <p className="modal-sub">
+                  {teacher
+                    ? '教师端每门所授课程对应一个独立 Agent，只基于该课程资料工作（不跨课程组合）'
+                    : '选择一起学习的课程与资料，配置专属课程 Agent'}
+                </p>
               </div>
               <button className="icon-btn" onClick={onClose} aria-label="关闭">
                 <X size={18} />
@@ -350,9 +360,11 @@ export default function WorkspaceModal({
                     </span>
                   </button>
                 ))}
-                <button className="btn ghost full" onClick={startNew}>
-                  <Plus size={15} /> 新建 Agent
-                </button>
+                {!teacher && (
+                  <button className="btn ghost full" onClick={startNew}>
+                    <Plus size={15} /> 新建 Agent
+                  </button>
+                )}
               </aside>
 
               <section className="ws-editor" data-tour="agent-config">
@@ -363,12 +375,24 @@ export default function WorkspaceModal({
                       <input
                         value={draft.name}
                         maxLength={60}
-                        placeholder="例如：数据库 × 数据结构 交叉学习 Agent"
+                        placeholder={teacher ? '例如：数据库原理' : '例如：数据库 × 数据结构 交叉学习 Agent'}
                         onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                       />
                     </label>
 
-                    {suggestions.length > 0 && (
+                    {teacher && (
+                      <div className="ws-teacher-note">
+                        <Bot size={15} />
+                        <div>
+                          <strong>这个 Agent 已绑定你讲授的课程</strong>
+                          <span>
+                            可以直接让它出练习作业、批改作业并生成讲解报告、生成上课用 PPT 讲稿，也可以和学生一样针对本课程资料提问。
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {!teacher && suggestions.length > 0 && (
                       <div className="ws-group">
                         <div className="section-label">
                           <Sparkles size={15} /> 来自我的课表
@@ -391,6 +415,7 @@ export default function WorkspaceModal({
                       </div>
                     )}
 
+                    {!teacher && (
                     <div className="ws-group">
                       <div className="ws-group-head">
                         <div className="section-label">
@@ -487,11 +512,14 @@ export default function WorkspaceModal({
                         )}
                       </AnimatePresence>
                     </div>
+                    )}
 
                     <div className="ws-group">
                       <div className="section-label">
-                        <BookOpen size={15} /> 官方课程
-                        <em className="muted">（管理员 / 任课教师发布，支持跨课程提问）</em>
+                        <BookOpen size={15} /> {teacher ? '讲授课程（自动绑定）' : '官方课程'}
+                        <em className="muted">
+                          {teacher ? '（教师课程 Agent 固定对应这一门课，不与其他课程混合）' : '（管理员 / 任课教师发布，支持跨课程提问）'}
+                        </em>
                       </div>
                       {official.length === 0 ? (
                         <div className="empty-inline small">
@@ -504,7 +532,7 @@ export default function WorkspaceModal({
                             return (
                               <button
                                 key={course.id}
-                                className={'course-check' + (checked ? ' checked' : '')}
+                                className={'course-check' + (checked ? ' checked' : '') + (teacher ? ' locked' : '')}
                                 onClick={() => toggleCourse(course.id)}
                               >
                                 <span className="check-box">{checked && <Check size={13} />}</span>
@@ -521,29 +549,37 @@ export default function WorkspaceModal({
                       )}
                     </div>
 
-                    <label className="switch-row">
-                      <input
-                        type="checkbox"
-                        checked={draft.include_timetable}
-                        onChange={(e) => setDraft({ ...draft, include_timetable: e.target.checked })}
-                      />
-                      <span className="switch-box" />
-                      <span>
-                        <CalendarClock size={15} /> 在该 Agent 中启用「我的课表」查询
-                        <em className="muted">例如问“明天有什么课”</em>
-                      </span>
-                    </label>
+                    {!teacher && (
+                      <label className="switch-row">
+                        <input
+                          type="checkbox"
+                          checked={draft.include_timetable}
+                          onChange={(e) => setDraft({ ...draft, include_timetable: e.target.checked })}
+                        />
+                        <span className="switch-box" />
+                        <span>
+                          <CalendarClock size={15} /> 在该 Agent 中启用「我的课表」查询
+                          <em className="muted">例如问“明天有什么课”</em>
+                        </span>
+                      </label>
+                    )}
 
                     <div className="ws-summary">
-                      <FolderKanban size={14} /> 已选 {totalSelected} 门课程
-                      {totalSelected === 0 && <span className="muted">（未选课程时只能查课表或补充个人资料）</span>}
+                      <FolderKanban size={14} /> {teacher ? '绑定课程' : '已选'} {totalSelected} 门课程
+                      {!teacher && totalSelected === 0 && (
+                        <span className="muted">（未选课程时只能查课表或补充个人资料）</span>
+                      )}
                     </div>
 
                     {draft.id && (
                       <div className="notes-block">
                         <div className="section-label">
-                          <FileText size={15} /> Agent 个人资料
-                          <em className="muted">（补充笔记、老师发的材料，检索时与课程资料一起生效）</em>
+                          <FileText size={15} /> {teacher ? '备课补充资料' : 'Agent 个人资料'}
+                          <em className="muted">
+                            {teacher
+                              ? '（讲稿要点、课堂补充说明，只在本课程 Agent 内生效）'
+                              : '（补充笔记、老师发的材料，检索时与课程资料一起生效）'}
+                          </em>
                         </div>
                         {current?.notes?.length ? (
                           <ul className="note-list">
@@ -601,18 +637,24 @@ export default function WorkspaceModal({
                     )}
 
                     <div className="modal-foot sticky">
-                      {draft.id && (
+                      {draft.id && !teacher && (
                         <button className="btn danger" disabled={busy === 'delete'} onClick={removeWorkspace}>
                           <Trash2 size={15} /> {busy === 'delete' ? '删除中…' : '删除 Agent'}
                         </button>
                       )}
                       <span className="spacer" />
                       <button className="btn ghost" onClick={onClose}>
-                        取消
+                        {teacher ? '关闭' : '取消'}
                       </button>
-                      <button className="btn primary" disabled={busy === 'save'} onClick={save}>
-                        <Save size={15} /> {busy === 'save' ? '保存中…' : draft.id ? '保存 Agent 配置' : '创建 Agent'}
-                      </button>
+                      {!teacher ? (
+                        <button className="btn primary" disabled={busy === 'save'} onClick={save}>
+                          <Save size={15} /> {busy === 'save' ? '保存中…' : draft.id ? '保存 Agent 配置' : '创建 Agent'}
+                        </button>
+                      ) : (
+                        <button className="btn primary" disabled={busy === 'save'} onClick={save}>
+                          <Save size={15} /> {busy === 'save' ? '保存中…' : '保存名称与资料'}
+                        </button>
+                      )}
                     </div>
                   </>
                 ) : (

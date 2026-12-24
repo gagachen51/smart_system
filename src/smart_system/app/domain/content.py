@@ -58,6 +58,9 @@ class Document:
     created_at: datetime
     updated_at: datetime
     published_at: datetime | None = None
+    file_name: str = ""
+    mime: str = ""
+    file_size: int = 0
 
 
 @dataclass(frozen=True, slots=True)
