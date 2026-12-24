@@ -31,9 +31,8 @@ flowchart LR
 | app v2 | `chunks` | 切片：按空行分段、每段 ≤600 字；`(document_id, seq)` 唯一；随资料级联删除。 |
 | app v2 | `qa_records` | 每次提问（含拒答）：问题、回答、`refused`、`score`、时间。 |
 | app v2 | `qa_citations` | 引用快照：切片、资料标题、片段、得分、序号；随记录/切片级联删除。 |
-| app v3 | `courses.schedule` | 上课时间（0~80 字符，默认空）；只给 `courses` 加一列，不改既有列。 |
 
-仓储读取课程和调用者的原始成员关系与资料/切片；引擎在同一事务内取出角色档案、课程和成员关系并调用 `app/domain/rules.py` 的纯规则。查询按课程代码排序，整个结果使用同一事务快照。仓储不管理提交和角色授权。写用例统一走 `AuditWriter` 写审计；资料写操作、问答、名册导入都有一条审计记录。`AppError` 回滚事务，`Result.failure` 允许提交已写副作用（资料重试仍失败时保持 `process_failed` 即通过 `Result.failure` 返回 422 `PROCESS_FAILED`）。逐表字段、约束、外键级联、迁移版本、留存清理与备份说明见 [数据存储与 13 张表](DATA_MODEL.md)。
+仓储读取课程和调用者的原始成员关系与资料/切片；引擎在同一事务内取出角色档案、课程和成员关系并调用 `app/domain/rules.py` 的纯规则。查询按课程代码排序，整个结果使用同一事务快照。仓储不管理提交和角色授权。写用例统一走 `AuditWriter` 写审计；资料写操作、问答、名册导入都有一条审计记录。`AppError` 回滚事务，`Result.failure` 允许提交已写副作用（资料重试仍失败时保持 `process_failed` 即通过 `Result.failure` 返回 422 `PROCESS_FAILED`）。
 
 ## 阶段 4 用例与数据流
 

@@ -46,6 +46,12 @@ def _set_auth_cookies(response: JSONResponse, ctx: AppContext, token: str, csrf:
     )
 
 
+def _user_payload(ctx: AppContext, account) -> dict:
+    """Kernel account fields plus the resolved business profile (role, display name)."""
+    actor = ctx.resolve_actor(account)
+    return {**account.as_dict(), "role": actor.role, "display_name": actor.display_name}
+
+
 def _clear_auth_cookies(response: JSONResponse, ctx: AppContext) -> None:
     response.delete_cookie(ctx.settings.cookie_name, path="/")
     response.delete_cookie(ctx.settings.csrf_cookie_name, path="/")
@@ -65,7 +71,7 @@ def login(
     )
     response = success(
         {
-            "user": account.as_dict(),
+            "user": _user_payload(ctx, account),
             "csrf_token": csrf,
             "expires_in": ctx.settings.session_absolute_hours * 3600,
         },
@@ -84,10 +90,13 @@ def logout(request: Request, ctx: AppContext = Depends(get_context)) -> JSONResp
 
 
 @router.get("/me", summary="Current account")
-def me(session: AuthSession = Depends(get_session)) -> JSONResponse:
+def me(
+    session: AuthSession = Depends(get_session),
+    ctx: AppContext = Depends(get_context),
+) -> JSONResponse:
     return success(
         {
-            "user": session.account.as_dict(),
+            "user": _user_payload(ctx, session.account),
             "csrf_token": session.csrf_token,
             "expires_at": session.expires_at.strftime("%Y-%m-%d %H:%M:%S"),
         }

@@ -26,7 +26,6 @@ class CourseCreateIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     term: str = Field(min_length=1, max_length=40)
     visibility: Literal["enrolled", "public"] = "enrolled"
-    schedule: str = Field(default="", max_length=80)
 
 
 class CourseUpdateIn(BaseModel):
@@ -35,7 +34,6 @@ class CourseUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     term: str | None = Field(default=None, min_length=1, max_length=40)
     visibility: Literal["enrolled", "public"] | None = None
-    schedule: str | None = Field(default=None, max_length=80)
 
 
 class MemberIn(BaseModel):
@@ -63,13 +61,15 @@ class DocumentReviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: Literal["approve", "reject"]
-    reason: str = Field(default="", max_length=200)
+    # reason 必填/空白/超长由 DocumentEngine 统一校验并返回 422 rule=BR-18。
+    reason: str = ""
 
 
 class DocumentOfflineIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reason: str = Field(min_length=1, max_length=200)
+    # reason 必填/空白/超长由 DocumentEngine 统一校验并返回 422 rule=BR-18。
+    reason: str = ""
 
 
 class AskIn(BaseModel):

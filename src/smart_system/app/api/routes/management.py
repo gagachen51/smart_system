@@ -64,7 +64,6 @@ def create_course(
         name=payload.name,
         term=payload.term,
         visibility=payload.visibility,
-        schedule=payload.schedule,
         now=datetime.now(),
         ip=client_ip(request),
     )
@@ -85,7 +84,6 @@ def update_course(
         name=payload.name,
         term=payload.term,
         visibility=payload.visibility,
-        schedule=payload.schedule,
         now=datetime.now(),
         ip=client_ip(request),
     )

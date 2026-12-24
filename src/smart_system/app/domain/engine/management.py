@@ -32,7 +32,6 @@ def _course_dict(course: Course) -> dict[str, Any]:
         "name": course.name,
         "term": course.term,
         "visibility": course.visibility.value,
-        "schedule": course.schedule,
     }
 
 
@@ -63,31 +62,20 @@ class ManagementEngine:
         return profile
 
     @staticmethod
-    def _clean_course_fields(
-        code: Any, name: Any, term: Any, visibility: Any, schedule: Any = ""
-    ) -> dict[str, str]:
+    def _clean_course_fields(code: Any, name: Any, term: Any, visibility: Any) -> dict[str, str]:
         code_text = str(code or "").strip()
         name_text = str(name or "").strip()
         term_text = str(term or "").strip()
-        schedule_text = str(schedule or "").strip()
         if not 1 <= len(code_text) <= 32:
             raise ValidationFailed("Course code must be 1-32 characters", rule="BR-17")
         if not 1 <= len(name_text) <= 120:
             raise ValidationFailed("Course name must be 1-120 characters")
         if not 1 <= len(term_text) <= 40:
             raise ValidationFailed("Course term must be 1-40 characters")
-        if len(schedule_text) > 80:
-            raise ValidationFailed("Course schedule must be 0-80 characters")
         allowed = {item.value for item in Visibility}
         if visibility not in allowed:
             raise ValidationFailed("Course visibility must be enrolled or public")
-        return {
-            "code": code_text,
-            "name": name_text,
-            "term": term_text,
-            "visibility": str(visibility),
-            "schedule": schedule_text,
-        }
+        return {"code": code_text, "name": name_text, "term": term_text, "visibility": str(visibility)}
 
     # ------------------------------------------------------------------
     # 账号
@@ -166,21 +154,16 @@ class ManagementEngine:
         name: str,
         term: str,
         visibility: str,
-        schedule: str = "",
         now: datetime | None,
         ip: str = "",
     ) -> dict[str, Any]:
         actor = self._admin_profile(actor_id)
-        cleaned = self._clean_course_fields(code, name, term, visibility, schedule)
+        cleaned = self._clean_course_fields(code, name, term, visibility)
         if self.repository.get_course_by_code(cleaned["code"]) is not None:
             raise Conflict("Course code already exists", rule="BR-17")
         timestamp = now or self.clock.now()
         course = self.repository.insert_course(
-            cleaned["code"],
-            cleaned["name"],
-            cleaned["term"],
-            cleaned["visibility"],
-            cleaned["schedule"],
+            cleaned["code"], cleaned["name"], cleaned["term"], cleaned["visibility"]
         )
         self.audit.write(
             actor_id=actor_id,
@@ -202,7 +185,6 @@ class ManagementEngine:
         name: str | None,
         term: str | None,
         visibility: str | None,
-        schedule: str | None = None,
         now: datetime | None,
         ip: str = "",
     ) -> dict[str, Any]:
@@ -213,7 +195,6 @@ class ManagementEngine:
             name if name is not None else course.name,
             term if term is not None else course.term,
             visibility if visibility is not None else course.visibility.value,
-            schedule if schedule is not None else course.schedule,
         )
         updated = Course(
             course.id,
@@ -221,7 +202,6 @@ class ManagementEngine:
             cleaned["name"],
             cleaned["term"],
             Visibility(cleaned["visibility"]),
-            cleaned["schedule"],
         )
         self.repository.update_course(updated)
         self.audit.write(

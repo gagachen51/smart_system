@@ -26,7 +26,7 @@ from ..security import constant_time_equals
 logger = get_logger("app.http")
 
 _MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
-_CSRF_EXEMPT = {"/api/auth/login"}
+_CSRF_EXEMPT = {"/api/auth/login", "/api/auth/register"}
 
 
 class RequestMiddleware(BaseHTTPMiddleware):

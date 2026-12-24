@@ -15,7 +15,6 @@ class CourseOut(BaseModel):
     name: str
     term: str
     visibility: Visibility
-    schedule: str = ""
 
 
 class CourseList(BaseModel):

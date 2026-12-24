@@ -56,14 +56,6 @@ h1 { margin: 0; font-size: clamp(1.55rem, 3vw, 2.25rem); }
 .doc-actions { display: grid; gap: 8px; margin-top: 10px; }
 .doc-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .doc-buttons .button { font-size: .88rem; }
-.doc-title-link { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: 600; color: #1b4d3a; text-align: left; cursor: pointer; text-decoration: underline; overflow-wrap: anywhere; }
-.doc-title-link:hover { color: var(--accent); }
-.doc-item { cursor: pointer; }
-.link-button { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: #1b4d3a; text-decoration: underline; cursor: pointer; }
-.link-button:hover { color: var(--accent); }
-.doc-open-hint { white-space: nowrap; }
-.doc-detail { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
-.doc-content { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f7f5; border-radius: 8px; padding: 10px 12px; margin: 8px 0; font: inherit; line-height: 1.55; }
 .hit, .citation { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .hit:last-child, .citation:last-child { border-bottom: 0; }
 .qa-answer { margin-top: 16px; padding: 18px; }
