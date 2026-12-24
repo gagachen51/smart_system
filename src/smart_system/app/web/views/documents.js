@@ -1,12 +1,14 @@
 /* 经典脚本：课程资料视图（阶段 4）。
  * 通过核心 SEApp.core 发请求；不复制业务规则，只负责展示与调用接口。
  * 资料可见性与审核权限由服务端判定，页面只按 can_manage 决定是否显示管理控件。
+ * 点击资料标题可展开正文（GET /api/documents/{id}，未发布资料对非管理员返回 404）。
  */
 (function (root) {
   'use strict';
 
   const core = root.SEApp.core;
   let selectedCourseId = null;
+  let openDocumentId = null;
 
   const STATUS_LABELS = {
     uploaded: '已上传',
@@ -50,14 +52,28 @@
       '<div class="doc-buttons">' + buttons.join('') + '</div></div>';
   }
 
-  function documentItem(doc, canManage) {
+  function detailBlock(detail) {
+    const content = detail.content == null ? '' : String(detail.content);
+    const chunks = detail.chunk_count == null ? '' : '共 ' + detail.chunk_count + ' 个切片 · ';
+    return '<div class="doc-detail">' +
+      '<p class="doc-meta">' + core.esc(chunks) + '资料 ID ' + core.esc(detail.id) + '</p>' +
+      '<pre class="doc-content">' + core.esc(content) + '</pre>' +
+      '<button type="button" class="button" data-doc-close="' + core.esc(detail.id) + '">收起</button>' +
+      '</div>';
+  }
+
+  function documentItem(doc, canManage, detail) {
     const status = doc.status;
+    const open = detail && String(detail.id) === String(doc.id);
     return '<li class="card doc-item" data-doc-id="' + core.esc(doc.id) + '">' +
-      '<div class="doc-head"><h3>' + core.esc(doc.title) + '</h3>' +
+      '<div class="doc-head"><h3><button type="button" class="doc-title-link" data-doc-open="' +
+      core.esc(doc.id) + '" title="点击查看正文">' + core.esc(doc.title) + '</button></h3>' +
       '<span class="pill status-' + core.esc(status) + '">' +
       core.esc(STATUS_LABELS[status] || status) + '</span></div>' +
-      '<p class="doc-meta">' + core.esc(doc.doc_type) + ' · ' + core.esc(doc.char_count) + ' 字</p>' +
+      '<p class="doc-meta">' + core.esc(doc.doc_type) + ' · ' + core.esc(doc.char_count) + ' 字' +
+      ' · <span class="doc-open-hint">' + (open ? '已展开' : '点击标题查看正文') + '</span></p>' +
       (doc.reason ? '<p class="doc-reason-text">原因：' + core.esc(doc.reason) + '</p>' : '') +
+      (open ? detailBlock(detail) : '') +
       (canManage ? managerControls(doc) : '') +
       '</li>';
   }
@@ -91,12 +107,27 @@
       }
       const data = await core.api('/courses/' + encodeURIComponent(selectedCourseId) + '/documents');
       const documents = data.documents || [];
+      let detail = null;
+      if (openDocumentId !== null && documents.some(function (doc) {
+        return String(doc.id) === String(openDocumentId);
+      })) {
+        try {
+          detail = await core.api('/documents/' + encodeURIComponent(openDocumentId));
+        } catch (error) {
+          openDocumentId = null;
+          detail = null;
+          core.toast(error.message || '读取资料失败', { error: true });
+        }
+      }
+      if (openDocumentId !== null && !detail) {
+        openDocumentId = null;
+      }
       const toolbar = '<div class="toolbar"><label>课程<select id="doc-course-select">' +
         optionList(courses, selectedCourseId) + '</select></label>' +
         '<span class="pill">' + documents.length + ' 份可见资料</span></div>';
       const list = documents.length
         ? '<ul class="doc-list">' + documents.map(function (doc) {
-          return documentItem(doc, Boolean(data.can_manage));
+          return documentItem(doc, Boolean(data.can_manage), detail);
         }).join('') + '</ul>'
         : '<p class="card empty-state">该课程暂无可见资料。</p>';
       const upload = data.can_manage
@@ -109,6 +140,7 @@
       if (select) {
         select.addEventListener('change', function () {
           selectedCourseId = select.value;
+          openDocumentId = null;
           core.refresh();
         });
       }
@@ -133,6 +165,23 @@
           }
         });
       }
+      target.querySelectorAll('[data-doc-open]').forEach(function (button) {
+        button.addEventListener('click', async function () {
+          const documentId = button.getAttribute('data-doc-open');
+          openDocumentId = String(openDocumentId) === String(documentId) ? null : documentId;
+          try {
+            await core.refresh();
+          } catch (error) {
+            core.toast(error.message || '加载失败', { error: true });
+          }
+        });
+      });
+      target.querySelectorAll('[data-doc-close]').forEach(function (button) {
+        button.addEventListener('click', async function () {
+          openDocumentId = null;
+          await core.refresh();
+        });
+      });
       target.querySelectorAll('[data-doc-action]').forEach(function (button) {
         button.addEventListener('click', async function () {
           const action = button.getAttribute('data-doc-action');
@@ -153,6 +202,7 @@
                 body: { reason: reason }
               });
             }
+            openDocumentId = null;
             core.toast('操作已完成。');
             await core.refresh();
           } catch (error) {
