@@ -22,6 +22,7 @@ class Course:
     name: str
     term: str
     visibility: Visibility
+    schedule: str = ""
 
 
 @dataclass(frozen=True, slots=True)

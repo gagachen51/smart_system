@@ -54,36 +54,48 @@ class _ContentRepository:
 
     def get_course(self, course_id: int) -> Course | None:
         row = self.connection.execute(
-            "SELECT id, code, name, term, visibility FROM courses WHERE id = ?", (course_id,)
+            "SELECT id, code, name, term, visibility, schedule FROM courses WHERE id = ?", (course_id,)
         ).fetchone()
         if row is None:
             return None
         return Course(
-            row["id"], row["code"], row["name"], row["term"], Visibility(row["visibility"])
+            row["id"],
+            row["code"],
+            row["name"],
+            row["term"],
+            Visibility(row["visibility"]),
+            row["schedule"],
         )
 
     def get_course_by_code(self, code: str) -> Course | None:
         row = self.connection.execute(
-            "SELECT id, code, name, term, visibility FROM courses WHERE code = ?", (code,)
+            "SELECT id, code, name, term, visibility, schedule FROM courses WHERE code = ?", (code,)
         ).fetchone()
         if row is None:
             return None
         return Course(
-            row["id"], row["code"], row["name"], row["term"], Visibility(row["visibility"])
+            row["id"],
+            row["code"],
+            row["name"],
+            row["term"],
+            Visibility(row["visibility"]),
+            row["schedule"],
         )
 
-    def insert_course(self, code: str, name: str, term: str, visibility: str) -> Course:
+    def insert_course(
+        self, code: str, name: str, term: str, visibility: str, schedule: str = ""
+    ) -> Course:
         cursor = self.connection.execute(
-            "INSERT INTO courses (code, name, term, visibility) VALUES (?, ?, ?, ?)",
-            (code, name, term, visibility),
+            "INSERT INTO courses (code, name, term, visibility, schedule) VALUES (?, ?, ?, ?, ?)",
+            (code, name, term, visibility, schedule),
         )
         course_id = int(cursor.lastrowid)
-        return Course(course_id, code, name, term, Visibility(visibility))
+        return Course(course_id, code, name, term, Visibility(visibility), schedule)
 
     def update_course(self, course: Course) -> None:
         self.connection.execute(
-            "UPDATE courses SET name = ?, term = ?, visibility = ? WHERE id = ?",
-            (course.name, course.term, course.visibility, course.id),
+            "UPDATE courses SET name = ?, term = ?, visibility = ?, schedule = ? WHERE id = ?",
+            (course.name, course.term, course.visibility, course.schedule, course.id),
         )
 
     def list_members(self, course_id: int) -> list[MemberRow]:
@@ -281,10 +293,8 @@ class _ContentRepository:
     ) -> int:
         cursor = self.connection.execute(
             """
-            INSERT INTO qa_records (
-                course_id, account_id, question, answer, refused, score, created_at, status
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO qa_records (course_id, account_id, question, answer, refused, score, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 course_id,
@@ -294,7 +304,6 @@ class _ContentRepository:
                 1 if refused else 0,
                 float(score),
                 fmt_ts(created_at),
-                "refused" if refused else "answered",
             ),
         )
         return int(cursor.lastrowid)
