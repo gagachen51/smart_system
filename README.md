@@ -59,8 +59,8 @@ python -X utf8 scripts/verify_release.py
 
 ## 项目导航
 
-- [系统说明文档](docs/SYSTEM_GUIDE.md)（app v11 现行口径：架构、模块、数据、接口、安全、测试与已知限制）
-- [操作与运维手册](docs/USER_MANUAL.md)（部署启动、管理员/教师/学生分角色操作、排错 FAQ）
+- [系统说明文档](系统说明文档.md)（app v11 现行口径：架构、模块、数据、接口、安全、测试与已知限制）
+- [操作与运维手册](操作与运维手册.md)（部署启动、管理员/教师/学生分角色操作、排错 FAQ）
 - [系统架构设计报告](系统架构设计报告.md)（app v11 总体架构、模块、流程、数据、接口、安全与部署设计）
 - [测试报告](测试报告.md)（app v11 测试环境、102 项后端测试、前端/原型测试、发布自检、端到端实测与缺陷记录）
 - [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)（详细能力说明、数据模型与 API 列表）
@@ -78,7 +78,7 @@ python -X utf8 scripts/verify_release.py
 - 4 条功能分支：`feature/auth-doc-pipeline`（陈景标）、`feature/rag-qa-engine`（沈家炜）、`feature/web-frontend`（陈高阳）、`feature/platform-ops`（刘建修），均从最新 `main` 重切。
 - 共享文件已冻结：`src/smart_system/app/domain/ports.py`、`app/storage/migrations.py`、`app/service/container.py`、`app/api/app.py`、`app/api/schemas_content.py`、`app/domain/rules.py`、`core/http/app.py`、`core/config.py` 等；各分支只改自己任务书的 Writable 清单。
 - 任何契约（端口签名、迁移、路由前缀、错误码、参数白名单）变更必须先提协调 PR，并同步 [ADR-001](docs/ADR-001-baseline-alignment.md) 与任务书；禁止直接 push `main`。
-- 只读归档：`需求规格说明书.md`、`A-需求分析质量验证报告.md`、`B-AI智能体使用验证报告.md`、`attachments/`、`prototype/`、`docs/ADR-001-baseline-alignment.md`。
+- 只读归档：`需求规格说明书.md`、`docs/A-需求分析质量验证报告.md`、`docs/B-AI智能体使用验证报告.md`、`attachments/`、`prototype/`、`docs/ADR-001-baseline-alignment.md`。
 - 禁止提交 `*.db`、`*.db-wal`、`*.db-shm`、`data/chroma/`、`storage/documents/` 真实文件、真实 `.env` 与真实 API Key；禁止实现 P2（信用分、申诉、双重封禁、学生评价/低分关注、抽检、多版本精确下架过滤）。
 
 ## 已知限制与待完善项（app v11）
