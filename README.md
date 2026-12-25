@@ -59,6 +59,8 @@ python -X utf8 scripts/verify_release.py
 
 ## 项目导航
 
+- [系统说明文档](docs/SYSTEM_GUIDE.md)（app v11 现行口径：架构、模块、数据、接口、安全、测试与已知限制）
+- [操作与运维手册](docs/USER_MANUAL.md)（部署启动、管理员/教师/学生分角色操作、排错 FAQ）
 - [系统架构设计报告](系统架构设计报告.md)（app v11 总体架构、模块、流程、数据、接口、安全与部署设计）
 - [测试报告](测试报告.md)（app v11 测试环境、102 项后端测试、前端/原型测试、发布自检、端到端实测与缺陷记录）
 - [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)（详细能力说明、数据模型与 API 列表）
