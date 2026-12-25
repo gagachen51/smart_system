@@ -157,7 +157,7 @@ def test_admin_knowledge_models_and_system_snapshots(client, ctx, admin):
         json={
             "name": "我的对话服务",
             "kind": "chat",
-            "base_url": "https://user:secret@api.example.com/v1?key=leak",
+            "base_url": "https://api.example.com/v1?key=leak",
             "api_key": "sk-super-secret-key",
             "model": "demo-chat",
             "is_default": True,
@@ -208,7 +208,7 @@ def test_admin_knowledge_models_and_system_snapshots(client, ctx, admin):
         assert denied.status_code == 403, denied.text
 
 
-def test_admin_knowledge_models_and_system_snapshots(client, ctx, admin):
+def test_admin_knowledge_models_and_system_snapshots_admin_view(client, ctx, admin):
     ctx.create_account("t1", PASSWORD, role="teacher", display_name="教师一")
     headers = login(client, "admin1")
 
@@ -226,7 +226,7 @@ def test_admin_knowledge_models_and_system_snapshots(client, ctx, admin):
         json={
             "name": "我的对话服务",
             "kind": "chat",
-            "base_url": "https://user:secret@api.example.com/v1?key=leak",
+            "base_url": "https://api.example.com/v1?key=leak",
             "api_key": "sk-super-secret-key",
             "model": "demo-chat",
             "is_default": True,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,9 +11,12 @@ SOURCE_META = json.loads((ROOT / "project.json").read_text(encoding="utf-8"))
 
 
 def _run(cmd: list[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env["DEMO_SECRET_KEY"] = "test-only-generated-project-secret-key-0123456789"
     result = subprocess.run(
         cmd,
         cwd=str(cwd),
+        env=env,
         text=True,
         encoding="utf-8",
         errors="replace",

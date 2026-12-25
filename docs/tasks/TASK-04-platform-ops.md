@@ -243,7 +243,7 @@ DEMO_PASSWORD=Passw0rd!
 ## 7. 一键复制给 Agent 的执行提示词模板
 
 ```text
-你是 TASK-04 的实现 Agent，仓库在 C:\Users\Duck\.zcode\workspace\b853d3f3-9464-412a-841c-ef7625599933（分支 feature/platform-ops）。
+你是 TASK-04 的实现 Agent，仓库在 <repo_root>（分支 feature/platform-ops）。
 
 开工前依次阅读：
 1. docs/ADR-001-baseline-alignment.md

@@ -134,7 +134,7 @@ def delete_provider(
 def test_provider(
     provider_id: int,
     session: AuthSession = Depends(get_session),
-    engine: AppEngine = Depends(write_engine),
+    engine: AppEngine = Depends(read_engine),
 ) -> JSONResponse:
     return success(engine.test_provider(session.account.id, provider_id))
 

@@ -3,13 +3,26 @@
 from __future__ import annotations
 
 import os
+import secrets
+import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..core.config import BaseSettings
+from ..core.errors import ConfigError
 
 # Replaced by scripts/init_project.py when a new project is generated.
 ENV_PREFIX = "SMART_SYSTEM"
+MIN_SECRET_KEY_LENGTH = 32
+_WEAK_SECRET_MARKERS = ("change-me", "smart-system-local-dev")
+
+
+def _secret_key_hint() -> str:
+    return (
+        f"{ENV_PREFIX}_SECRET_KEY must be a random string of at least "
+        f"{MIN_SECRET_KEY_LENGTH} characters (generate with: "
+        "python -c \"import secrets; print(secrets.token_hex(32))\")"
+    )
 
 
 def _env_str(name: str, default: str) -> str:
@@ -43,7 +56,7 @@ class AppSettings(BaseSettings):
     ``model_providers`` table and are managed by users from the settings page.
     """
 
-    secret_key: str = "smart-system-local-dev-secret-change-me"
+    secret_key: str = ""
     qdrant_path: Path = Path("var/qdrant")
     qdrant_url: str = ""
     qdrant_api_key: str = ""
@@ -71,13 +84,31 @@ class AppSettings(BaseSettings):
             env_file=env_file,
         )
         project_root = base.project_root
+        secret_key = _env_str("SECRET_KEY", "").strip()
+        if secret_key:
+            if len(secret_key) < MIN_SECRET_KEY_LENGTH or any(
+                marker in secret_key.lower() for marker in _WEAK_SECRET_MARKERS
+            ):
+                raise ConfigError(_secret_key_hint())
+        elif base.demo_mode or base.is_test:
+            secret_key = secrets.token_hex(32)
+            print(
+                f"WARNING: {ENV_PREFIX}_SECRET_KEY is not set; using an ephemeral "
+                "in-process key for demo/test mode only.",
+                file=sys.stderr,
+            )
+        else:
+            raise ConfigError(
+                f"{ENV_PREFIX}_SECRET_KEY is required outside demo/test mode. "
+                + _secret_key_hint()
+            )
         qdrant_raw = Path(_env_str("QDRANT_PATH", "var/qdrant")).expanduser()
         qdrant_path = qdrant_raw if qdrant_raw.is_absolute() else (project_root / qdrant_raw).resolve()
         asr_dir_raw = Path(_env_str("ASR_MODEL_DIR", "var/models/whisper")).expanduser()
         asr_model_dir = asr_dir_raw if asr_dir_raw.is_absolute() else (project_root / asr_dir_raw).resolve()
         return replace(
             base,
-            secret_key=_env_str("SECRET_KEY", "smart-system-local-dev-secret-change-me"),
+            secret_key=secret_key,
             qdrant_path=qdrant_path,
             qdrant_url=_env_str("QDRANT_URL", "").strip().rstrip("/"),
             qdrant_api_key=_env_str("QDRANT_API_KEY", ""),
@@ -97,7 +128,7 @@ class AppSettings(BaseSettings):
         resolved = base.resolve_db_path()
         return replace(
             base,
-            secret_key="smart-system-test-secret",
+            secret_key="smart-system-test-secret-key-for-tests-only",
             qdrant_path=resolved.parent / "qdrant",
             asr_model_dir=resolved.parent / "whisper",
         )

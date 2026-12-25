@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ....core.errors import Forbidden, NotFound, ValidationFailed
+from ...integrations.url_guard import validate_model_url
 from ..content import fmt_ts
 from ..models import Role
 from ..rag.academic import (
@@ -182,9 +183,7 @@ class RagEngine:
         if "provider_type" in payload and payload["provider_type"] not in PROVIDER_TYPES:
             raise ValidationFailed("Unsupported provider type")
         if creating or "base_url" in payload:
-            base = str(payload.get("base_url", "")).strip()
-            if not base.startswith(("http://", "https://")):
-                raise ValidationFailed("Base URL must start with http:// or https://")
+            validate_model_url(str(payload.get("base_url", "")))
         if creating or "model" in payload:
             if not str(payload.get("model", "")).strip():
                 raise ValidationFailed("Model name must not be empty")
@@ -211,7 +210,7 @@ class RagEngine:
             name=str(payload["name"]).strip(),
             kind=kind,
             provider_type=provider_type,
-            base_url=str(payload["base_url"]).strip().rstrip("/"),
+            base_url=validate_model_url(str(payload["base_url"])),
             api_key_enc=self.crypto.encrypt(str(payload.get("api_key") or "").strip()),
             model=str(payload["model"]).strip(),
             extra_json=json.dumps(extra, ensure_ascii=False),
@@ -249,7 +248,7 @@ class RagEngine:
         for key in ("name", "kind", "provider_type", "base_url", "model"):
             if key in payload and payload[key] is not None:
                 value = str(payload[key]).strip()
-                fields[key] = value.rstrip("/") if key == "base_url" else value
+                fields[key] = validate_model_url(value) if key == "base_url" else value
         if "extra" in payload:
             extra = payload["extra"] or {}
             if not isinstance(extra, dict):

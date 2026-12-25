@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from ....core.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from ..content import fmt_ts
@@ -677,7 +680,8 @@ class AssignmentEngine:
                     try:
                         raw = self.gateway.chat(messages, chat_provider, temperature=0.1)
                         short_results = parse_short_grade_payload(raw, questions, answers)
-                    except Exception:
+                    except Exception as exc:
+                        logger.warning("AI short-answer grading failed, using keyword fallback: %s", exc)
                         short_results = grade_short_fallback(questions, answers)
                 else:
                     short_results = grade_short_fallback(questions, answers)
@@ -699,6 +703,7 @@ class AssignmentEngine:
                             "points": points,
                             "text": answers[index].get("text", "") if index < len(answers) else "",
                             "comment": result.get("comment", ""),
+                            "fallback": bool(result.get("fallback", False)),
                             "reference_answer": item.get("reference_answer", ""),
                             "explanation": item.get("explanation", ""),
                             "citation": item.get("citation"),

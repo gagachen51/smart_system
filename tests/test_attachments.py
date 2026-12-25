@@ -207,13 +207,22 @@ def test_all_document_formats_parse_into_chunks(client, ctx):
             "Binary search tree",
         ),
     ]
-    for filename, data, kind, _needle in samples:
+    for filename, data, kind, needle in samples:
         response = _upload(client, headers, conv_id, filename, data)
         assert response.status_code == 201, f"{filename}: {response.text}"
         payload = response.json()["data"]
         assert payload["kind"] == kind, filename
         assert payload["chunk_count"] >= 1, filename
         assert payload["text_chars"] > 0, filename
+        with ctx.db.read() as conn:
+            parsed = "\n".join(
+                row["text"]
+                for row in conn.execute(
+                    "SELECT text FROM attachment_chunks WHERE attachment_id = ?",
+                    (payload["id"],),
+                ).fetchall()
+            )
+        assert needle in parsed, f"{filename}: expected {needle!r} in parsed text"
 
     listed = client.get(f"/api/conversations/{conv_id}/attachments", headers=headers).json()["data"]["attachments"]
     assert [item["filename"] for item in listed] == [sample[0] for sample in samples]

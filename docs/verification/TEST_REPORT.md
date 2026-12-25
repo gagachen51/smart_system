@@ -1,6 +1,8 @@
 # 测试报告（阶段 0–4）
 
-> 说明：本文记录阶段 0–4 的历史测试结果。当前版本（app v10，含课程 Agent、RAG 混合检索、对话附件与音视频转写等能力）的完整测试报告见根目录 [测试报告](../../测试报告.md)。
+> 说明：本文记录阶段 0–4 的历史测试结果。当前版本为 **app v11**（React SPA、Qdrant 混合检索、对话附件与音视频转写、教师课程 Agent、AI 作业闭环与 PPT 讲稿），完整测试报告见根目录 [测试报告](../../测试报告.md)。
+>
+> 轻量加固与文档同步分支（`fix/light-hardening-and-docs`）实测更新：`python -X utf8 -m compileall -q src scripts tests` 通过；`python -X utf8 -m pytest -q` **120 passed in 95.92s**（原 102 项 + 取消同名覆盖新增 2 项 + 新增 `tests/test_light_hardening.py` 16 项）；`node --test tests/*.cjs` **8/8**、`node --test prototype/tests/*.cjs` **64/64**；`python -X utf8 scripts/verify_release.py` **RESULT=PASSED**（`DEV_DB_UNTOUCHED=true`）。
 
 ## 阶段 0–3（2026-12-17，原交付记录，未增改）
 

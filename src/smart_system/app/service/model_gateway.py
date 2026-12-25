@@ -13,6 +13,10 @@ from typing import Any, Iterator
 
 import httpx
 
+from ..integrations.url_guard import validate_model_url
+
+CONNECT_TIMEOUT_SECONDS = 5.0
+
 
 class ModelCallError(RuntimeError):
     """Raised when an upstream model provider fails."""
@@ -53,12 +57,15 @@ class ModelGateway:
     def __init__(self, timeout_seconds: int = 60) -> None:
         self.timeout = timeout_seconds
 
+    def _timeout(self) -> httpx.Timeout:
+        return httpx.Timeout(connect=CONNECT_TIMEOUT_SECONDS, read=self.timeout, write=CONNECT_TIMEOUT_SECONDS, pool=CONNECT_TIMEOUT_SECONDS)
+
     def _extra(self, provider: dict[str, Any]) -> dict[str, Any]:
         raw = provider.get("extra") or {}
         return raw if isinstance(raw, dict) else {}
 
     def _url(self, provider: dict[str, Any], suffix: str) -> str:
-        return _normalize_base(provider["base_url"]) + suffix
+        return validate_model_url(_normalize_base(provider["base_url"])) + suffix
 
     # ------------------------------------------------------------------
     # Chat
@@ -87,7 +94,9 @@ class ModelGateway:
                 self._url(provider, "/chat/completions"),
                 headers=_headers(provider.get("api_key", "")),
                 json=body,
-                timeout=self.timeout,
+                timeout=self._timeout(),
+                follow_redirects=False,
+                trust_env=False,
             )
         except httpx.HTTPError as exc:
             raise ModelCallError(f"无法连接模型服务：{exc}") from exc
@@ -122,7 +131,9 @@ class ModelGateway:
                 self._url(provider, "/chat/completions"),
                 headers=_headers(provider.get("api_key", "")),
                 json=body,
-                timeout=self.timeout,
+                timeout=self._timeout(),
+                follow_redirects=False,
+                trust_env=False,
             ) as response:
                 if response.status_code >= 400:
                     response.read()
@@ -167,7 +178,9 @@ class ModelGateway:
                 self._url(provider, "/embeddings"),
                 headers=_headers(provider.get("api_key", "")),
                 json=body,
-                timeout=self.timeout,
+                timeout=self._timeout(),
+                follow_redirects=False,
+                trust_env=False,
             )
         except httpx.HTTPError as exc:
             raise ModelCallError(f"无法连接向量模型服务：{exc}") from exc
@@ -202,7 +215,9 @@ class ModelGateway:
                 self._url(provider, "/rerank"),
                 headers=_headers(provider.get("api_key", "")),
                 json=body,
-                timeout=self.timeout,
+                timeout=self._timeout(),
+                follow_redirects=False,
+                trust_env=False,
             )
         except httpx.HTTPError as exc:
             raise ModelCallError(f"无法连接重排模型服务：{exc}") from exc

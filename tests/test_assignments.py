@@ -583,7 +583,7 @@ def test_deleting_chunks_clears_stale_embedding_index(client, ctx):
         assert engine.repository.embedding_states("document", reused) == {}
 
 
-def test_deleting_chunks_clears_stale_embedding_index(client, ctx):
+def test_deleting_chunks_clears_stale_embedding_index_secondary(client, ctx):
     """Regression: deleting chunks must drop embedding_index rows so reused SQLite ids cannot inherit stale dims."""
 
     from datetime import datetime

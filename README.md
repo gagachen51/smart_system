@@ -63,16 +63,27 @@ python -X utf8 scripts/verify_release.py
 - [测试报告](测试报告.md)（app v11 测试环境、102 项后端测试、前端/原型测试、发布自检、端到端实测与缺陷记录）
 - [Agent 工作区与 RAG 架构](docs/design/AGENT_RAG_ARCHITECTURE.md)（详细能力说明、数据模型与 API 列表）
 - [部署与运维](docs/DEPLOY_AND_OPS.md) · [成员对接](docs/HANDOFF.md) · [项目文档索引](docs/README.md)
-- [团队并行工作流（Phase 0 冻结）](docs/TEAM_WORKFLOW.md)与[基线对齐 ADR](docs/ADR-001-baseline-alignment.md)
-- [TASK-01 认证/资料流水线](docs/tasks/TASK-01-auth-doc-pipeline.md) · [TASK-02 检索问答/SSE/纠错](docs/tasks/TASK-02-rag-qa-engine.md) · [TASK-03 原生前端](docs/tasks/TASK-03-web-frontend.md) · [TASK-04 平台运营/交付](docs/tasks/TASK-04-platform-ops.md)
+- [团队并行工作流（Phase 0 冻结 · 历史基线）](docs/TEAM_WORKFLOW.md)与[基线对齐 ADR（历史基线）](docs/ADR-001-baseline-alignment.md)
+- [TASK-01 认证/资料流水线](docs/tasks/TASK-01-auth-doc-pipeline.md) · [TASK-02 检索问答/SSE/纠错](docs/tasks/TASK-02-rag-qa-engine.md) · [TASK-03 原生前端](docs/tasks/TASK-03-web-frontend.md) · [TASK-04 平台运营/交付](docs/tasks/TASK-04-platform-ops.md)（均为阶段 4 并行分支任务书，保留作历史记录）
 - `src/smart_system/` 包含业务应用（`app/`）和通用内核（`core/`）。
 - `scripts/` 包含启动、演示数据、备份、评测和发布自检脚本。
 - `tests/` 包含后端和前端测试；`prototype/` 与定稿需求文档为只读归档。
 
-## 并行开发约定
+## 并行开发约定（Phase 0 / 阶段 4 历史基线）
+
+> 以下约定对应 `1e7f874` 合并前的 4 条并行分支与经典脚本前端；现行主线为 `app v11`（React SPA 构建产物由后端托管 + Qdrant 混合检索），相关分支/冻结条款不再作为现行开发约束。
 
 - 4 条功能分支：`feature/auth-doc-pipeline`（陈景标）、`feature/rag-qa-engine`（沈家炜）、`feature/web-frontend`（陈高阳）、`feature/platform-ops`（刘建修），均从最新 `main` 重切。
 - 共享文件已冻结：`src/smart_system/app/domain/ports.py`、`app/storage/migrations.py`、`app/service/container.py`、`app/api/app.py`、`app/api/schemas_content.py`、`app/domain/rules.py`、`core/http/app.py`、`core/config.py` 等；各分支只改自己任务书的 Writable 清单。
 - 任何契约（端口签名、迁移、路由前缀、错误码、参数白名单）变更必须先提协调 PR，并同步 [ADR-001](docs/ADR-001-baseline-alignment.md) 与任务书；禁止直接 push `main`。
 - 只读归档：`需求规格说明书.md`、`A-需求分析质量验证报告.md`、`B-AI智能体使用验证报告.md`、`attachments/`、`prototype/`、`docs/ADR-001-baseline-alignment.md`。
 - 禁止提交 `*.db`、`*.db-wal`、`*.db-shm`、`data/chroma/`、`storage/documents/` 真实文件、真实 `.env` 与真实 API Key；禁止实现 P2（信用分、申诉、双重封禁、学生评价/低分关注、抽检、多版本精确下架过滤）。
+
+## 已知限制与待完善项（app v11）
+
+- **写锁内外部调用**：除 `/settings/providers/{id}/test` 已改用读事务外，部分对话、AI 作业、自测链路仍在 SQLite `BEGIN IMMEDIATE` 写事务内调用外部模型/向量库，模型慢或超时期间会阻塞其他写请求；大块拆分留待后续迭代。
+- **BLOB 存储**：课件与讲稿原文件目前以 BLOB 存于 SQLite，单文件上限 50MB、无总量上限，持续上传会放大数据库、WAL 与热备体积。
+- **匿名教师注册**：注册接口仍允许匿名选择 `teacher`；待前后端同步接入邀请码后再收紧，避免旧注册页报错。
+- **预留占位**：`corrections` / `faqs` / `platform_ops` 路由与 `Null*Adapter` 仅为预留占位，FAQ 维护、纠错闭环、运营看板与参数白名单尚未落地。
+- **历史迁移与验证缺口**：`app v3` 迁移曾在 `1e7f874` 合并覆盖时变更；检索拒答阈值 `0.16` 为经验值，长音视频同步转写、Qdrant 孤儿向量清理，以及真实线上模型质量、并发压测、浏览器 E2E 与移动端验证尚未完成。
+- **运行安全配置**：生产环境必须配置强随机 `SMART_SYSTEM_SECRET_KEY`（生成方式见 `.env.example`）；默认禁止本机/私网模型 URL，本地 Ollama 等可显式设置 `SMART_SYSTEM_ALLOW_LOCAL_MODEL_URL=true`，云元数据地址始终拦截。

@@ -433,24 +433,26 @@ def bootstrap_admin_account(
     clock: Clock | None = None,
     on_created: Callable[[sqlite3.Connection, Account], None] | None = None,
 ) -> BootstrapResult:
-    """Create the first administrator only when no accounts exist.
+    """Create the first administrator only when no administrator exists.
 
     The generated credential is written to a one-time file that is ignored by
     version control.  Re-running this function never resets an existing
-    account.
+    administrator.
     """
 
     timestamp = now or (clock.now() if clock else datetime.now())
     credentials_path = settings.resolve_credentials_path()
     with db.read() as conn:
-        existing = int(conn.execute("SELECT COUNT(*) AS c FROM core_accounts").fetchone()["c"])
+        existing = int(
+            conn.execute("SELECT COUNT(*) AS c FROM account_profiles WHERE role = 'admin'").fetchone()["c"]
+        )
     if existing > 0:
         return BootstrapResult(
             created=False,
             account_id=None,
             password=None,
             credentials_path=credentials_path,
-            message="Accounts already exist; initial administrator was not recreated",
+            message="An administrator already exists; initial administrator was not recreated",
         )
 
     target = normalize_account_id(account_id or settings.initial_admin_id)
